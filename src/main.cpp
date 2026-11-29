@@ -1,0 +1,293 @@
+#include "DBusBridge.h"
+#include "SnowEngine.h"
+#include "SnowOverlayWindow.h"
+
+#include <QAction>
+#include <QActionGroup>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDBusInterface>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QIcon>
+#include <QMenu>
+#include <QPainter>
+#include <QPixmap>
+#include <QScreen>
+#include <QStandardPaths>
+#include <QSystemTrayIcon>
+#include <QThread>
+#include <QTimer>
+
+#include <memory>
+#include <vector>
+
+namespace {
+
+QIcon createSnowflakeTrayIcon() {
+    QPixmap pm(64, 64);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    p.translate(32, 32);
+    QPen mainPen(QColor(235, 246, 255), 3.6, Qt::SolidLine, Qt::RoundCap);
+    QPen branchPen(QColor(180, 220, 255), 2.6, Qt::SolidLine, Qt::RoundCap);
+    for (int i = 0; i < 6; ++i) {
+        p.save();
+        p.rotate(i * 60.0);
+        p.setPen(mainPen);
+        p.drawLine(QPointF(0, 0), QPointF(0, -24));
+        p.setPen(branchPen);
+        p.drawLine(QPointF(0, -13), QPointF(-7, -19));
+        p.drawLine(QPointF(0, -13), QPointF(7, -19));
+        p.restore();
+    }
+    p.setBrush(QColor(255, 255, 255));
+    p.setPen(Qt::NoPen);
+    p.drawEllipse(QPointF(0, 0), 4.2, 4.2);
+
+    return QIcon(pm);
+}
+
+QString findKWinScriptPath() {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        QDir::homePath() + QStringLiteral("/.local/share/desktop-snow/kwin-tracker.js"),
+        appDir + QStringLiteral("/kwin-tracker.js"),
+        appDir + QStringLiteral("/../share/desktop-snow/kwin-tracker.js"),
+        QDir::currentPath() + QStringLiteral("/kwin-tracker.js")
+    };
+    for (const QString &path : candidates) {
+        if (QFileInfo::exists(path)) {
+            return QFileInfo(path).absoluteFilePath();
+        }
+    }
+    return candidates.first();
+}
+
+QString autostartFilePath() {
+    return QDir::homePath() + QStringLiteral("/.config/autostart/desktop-snow.desktop");
+}
+
+bool isAutostartEnabled() {
+    return QFileInfo::exists(autostartFilePath());
+}
+
+void setAutostartEnabled(bool enabled) {
+    const QString path = autostartFilePath();
+    if (!enabled) {
+        QFile::remove(path);
+        return;
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        const QString execPath = QCoreApplication::applicationFilePath();
+        const QByteArray content = QStringLiteral(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Desktop Snow\n"
+            "Name[ru]=Снег на рабочем столе\n"
+            "Comment=Snowflakes falling and accumulating on top of windows\n"
+            "Exec=%1\n"
+            "Icon=weather-snow\n"
+            "Terminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n"
+        ).arg(execPath).toUtf8();
+        f.write(content);
+    }
+}
+
+} // namespace
+
+int main(int argc, char *argv[]) {
+    if (qEnvironmentVariableIsSet("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", "wayland");
+    }
+    QApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("desktop-snow"));
+    app.setDesktopFileName(QStringLiteral("desktop-snow"));
+    app.setQuitOnLastWindowClosed(false);
+
+    const QStringList args = app.arguments();
+    if (args.contains(QStringLiteral("--restart"))) {
+        QDBusInterface existing(
+            QStringLiteral("org.bebrovich.DesktopSnow"),
+            QStringLiteral("/Snow"),
+            QStringLiteral("org.bebrovich.DesktopSnow")
+        );
+        if (existing.isValid()) {
+            existing.call(QStringLiteral("quitApp"));
+            QThread::msleep(350);
+        }
+    } else if (args.contains(QStringLiteral("--quit"))) {
+        QDBusInterface existing(
+            QStringLiteral("org.bebrovich.DesktopSnow"),
+            QStringLiteral("/Snow"),
+            QStringLiteral("org.bebrovich.DesktopSnow")
+        );
+        if (existing.isValid()) {
+            existing.call(QStringLiteral("quitApp"));
+        }
+        return 0;
+    }
+
+    SnowEngine engine;
+    if (args.contains(QStringLiteral("--passthrough"))) {
+        engine.setAccumulateOnWindows(false);
+    }
+    DBusBridge bridge(&engine, findKWinScriptPath());
+    if (!bridge.registerService()) {
+        return 0;
+    }
+    QObject::connect(&bridge, &DBusBridge::quitRequested, &app, &QCoreApplication::quit);
+
+    std::vector<std::unique_ptr<SnowOverlayWindow>> overlays;
+
+    auto syncScreens = [&]() {
+        overlays.clear();
+        QRectF totalBounds;
+        std::vector<QRectF> screenRects;
+        for (QScreen *screen : app.screens()) {
+            const QRect g = screen->geometry();
+            totalBounds = totalBounds.united(QRectF(g));
+            screenRects.push_back(QRectF(g));
+
+            auto w = std::make_unique<SnowOverlayWindow>(&engine, screen);
+            w->show();
+            overlays.push_back(std::move(w));
+
+            QObject::connect(screen, &QScreen::geometryChanged, &app, [&engine, &app]() {
+                QRectF b;
+                std::vector<QRectF> rects;
+                for (QScreen *s : app.screens()) {
+                    b = b.united(QRectF(s->geometry()));
+                    rects.push_back(QRectF(s->geometry()));
+                }
+                engine.setVirtualBounds(b, rects);
+            });
+        }
+        engine.setVirtualBounds(totalBounds, screenRects);
+    };
+
+    syncScreens();
+    QObject::connect(&app, &QGuiApplication::screenAdded, &app, [&](QScreen *) { syncScreens(); });
+    QObject::connect(&app, &QGuiApplication::screenRemoved, &app, [&](QScreen *) { syncScreens(); });
+
+    // Load KWin window tracker script once event loop starts
+    QTimer::singleShot(150, &bridge, &DBusBridge::ensureKWinScriptLoaded);
+
+    // System tray menu
+    QSystemTrayIcon trayIcon(createSnowflakeTrayIcon(), &app);
+    trayIcon.setToolTip(QStringLiteral("Снег на рабочем столе"));
+
+    QMenu trayMenu;
+    QAction *toggleAction = trayMenu.addAction(QStringLiteral("Снегопад включён"));
+    toggleAction->setCheckable(true);
+    toggleAction->setChecked(engine.isEnabled());
+    QObject::connect(toggleAction, &QAction::toggled, &engine, &SnowEngine::setEnabled);
+    QObject::connect(&engine, &SnowEngine::stateChanged, toggleAction, [&]() {
+        toggleAction->setChecked(engine.isEnabled());
+    });
+
+    QAction *clearAction = trayMenu.addAction(QStringLiteral("Стряхнуть весь снег"));
+    QObject::connect(clearAction, &QAction::triggered, &engine, [&]() {
+        engine.clearAllSnow(true);
+    });
+
+    QMenu *intensityMenu = trayMenu.addMenu(QStringLiteral("Интенсивность"));
+    auto *intensityGroup = new QActionGroup(intensityMenu);
+    intensityGroup->setExclusive(true);
+
+    auto addIntensityItem = [&](const QString &label, SnowIntensity level) {
+        QAction *act = intensityMenu->addAction(label);
+        act->setCheckable(true);
+        act->setChecked(engine.intensity() == level);
+        intensityGroup->addAction(act);
+        QObject::connect(act, &QAction::triggered, &engine, [&engine, level]() {
+            engine.setIntensity(level);
+        });
+    };
+    addIntensityItem(QStringLiteral("Лёгкий"), SnowIntensity::Light);
+    addIntensityItem(QStringLiteral("Средний"), SnowIntensity::Medium);
+    addIntensityItem(QStringLiteral("Метель"), SnowIntensity::Blizzard);
+
+    QMenu *modeMenu = trayMenu.addMenu(QStringLiteral("Поведение на окнах"));
+    auto *modeGroup = new QActionGroup(modeMenu);
+    modeGroup->setExclusive(true);
+
+    QAction *accumulateModeAction = modeMenu->addAction(QStringLiteral("Накапливаться сверху окон"));
+    accumulateModeAction->setCheckable(true);
+    accumulateModeAction->setChecked(engine.accumulateOnWindows());
+    modeGroup->addAction(accumulateModeAction);
+    QObject::connect(accumulateModeAction, &QAction::triggered, &engine, [&engine]() {
+        engine.setAccumulateOnWindows(true);
+    });
+
+    QAction *passThroughModeAction = modeMenu->addAction(QStringLiteral("Проходить сквозь окна"));
+    passThroughModeAction->setCheckable(true);
+    passThroughModeAction->setChecked(!engine.accumulateOnWindows());
+    modeGroup->addAction(passThroughModeAction);
+    QObject::connect(passThroughModeAction, &QAction::triggered, &engine, [&engine]() {
+        engine.setAccumulateOnWindows(false);
+    });
+
+    QObject::connect(&engine, &SnowEngine::stateChanged, &trayMenu, [&]() {
+        accumulateModeAction->setChecked(engine.accumulateOnWindows());
+        passThroughModeAction->setChecked(!engine.accumulateOnWindows());
+    });
+
+    QAction *bottomAction = trayMenu.addAction(QStringLiteral("Сугроб внизу экрана"));
+    bottomAction->setCheckable(true);
+    bottomAction->setChecked(engine.bottomDriftEnabled());
+    QObject::connect(bottomAction, &QAction::toggled, &engine, &SnowEngine::setBottomDriftEnabled);
+
+    trayMenu.addSeparator();
+
+    QAction *autostartAction = trayMenu.addAction(QStringLiteral("Автозапуск при входе"));
+    autostartAction->setCheckable(true);
+    autostartAction->setChecked(isAutostartEnabled());
+    QObject::connect(autostartAction, &QAction::toggled, [](bool checked) {
+        setAutostartEnabled(checked);
+    });
+
+    trayMenu.addSeparator();
+
+    QAction *quitAction = trayMenu.addAction(QStringLiteral("Выход"));
+    QObject::connect(quitAction, &QAction::triggered, &app, &QCoreApplication::quit);
+
+    trayIcon.setContextMenu(&trayMenu);
+    QObject::connect(&trayIcon, &QSystemTrayIcon::activated, [&](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger) {
+            engine.setEnabled(!engine.isEnabled());
+        }
+    });
+    trayIcon.show();
+
+    // 60 FPS simulation & render loop
+    QElapsedTimer frameClock;
+    frameClock.start();
+    qint64 prevMs = frameClock.elapsed();
+
+    QTimer renderTimer;
+    renderTimer.setTimerType(Qt::PreciseTimer);
+    renderTimer.setInterval(16);
+    QObject::connect(&renderTimer, &QTimer::timeout, &app, [&]() {
+        const qint64 nowMs = frameClock.elapsed();
+        const double dt = (nowMs - prevMs) / 1000.0;
+        prevMs = nowMs;
+
+        engine.step(dt);
+        for (auto &w : overlays) {
+            if (w && w->isVisible()) {
+                w->update();
+            }
+        }
+    });
+    renderTimer.start();
+
+    return app.exec();
+}
