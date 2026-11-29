@@ -1,6 +1,8 @@
 #include "DBusBridge.h"
 #include "SnowEngine.h"
 #include "SnowOverlayWindow.h"
+#include "SnowSettingsDialog.h"
+#include "SnowmanBuilderOverlay.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -15,7 +17,9 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QScreen>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QThread>
@@ -136,9 +140,33 @@ int main(int argc, char *argv[]) {
     }
 
     SnowEngine engine;
+    {
+        QSettings settings(QStringLiteral("desktop-snow"), QStringLiteral("desktop-snow"));
+        engine.setFallAngleDeg(settings.value(QStringLiteral("fallAngleDeg"), 0.0).toDouble());
+        engine.setSpeedMultiplier(settings.value(QStringLiteral("speedMultiplier"), 1.0).toDouble());
+        engine.setMotionBlur(settings.value(QStringLiteral("motionBlur"), 0.25).toDouble());
+        const int savedIntensity = settings.value(QStringLiteral("intensity"), static_cast<int>(SnowIntensity::Medium)).toInt();
+        engine.setIntensity(static_cast<SnowIntensity>(std::clamp(savedIntensity, 0, 2)));
+        if (settings.contains(QStringLiteral("flakeCount"))) {
+            engine.setFlakeCount(settings.value(QStringLiteral("flakeCount"), 300).toInt());
+        }
+        engine.setAccumulateOnWindows(settings.value(QStringLiteral("accumulateOnWindows"), true).toBool());
+        engine.setBottomDriftEnabled(settings.value(QStringLiteral("bottomDriftEnabled"), false).toBool());
+    }
     if (args.contains(QStringLiteral("--passthrough"))) {
         engine.setAccumulateOnWindows(false);
     }
+
+    QObject::connect(&engine, &SnowEngine::stateChanged, &app, [&engine]() {
+        QSettings settings(QStringLiteral("desktop-snow"), QStringLiteral("desktop-snow"));
+        settings.setValue(QStringLiteral("fallAngleDeg"), engine.fallAngleDeg());
+        settings.setValue(QStringLiteral("speedMultiplier"), engine.speedMultiplier());
+        settings.setValue(QStringLiteral("motionBlur"), engine.motionBlur());
+        settings.setValue(QStringLiteral("intensity"), static_cast<int>(engine.intensity()));
+        settings.setValue(QStringLiteral("flakeCount"), engine.flakeCount());
+        settings.setValue(QStringLiteral("accumulateOnWindows"), engine.accumulateOnWindows());
+        settings.setValue(QStringLiteral("bottomDriftEnabled"), engine.bottomDriftEnabled());
+    });
     DBusBridge bridge(&engine, findKWinScriptPath());
     if (!bridge.registerService()) {
         return 0;
@@ -146,9 +174,35 @@ int main(int argc, char *argv[]) {
     QObject::connect(&bridge, &DBusBridge::quitRequested, &app, &QCoreApplication::quit);
 
     std::vector<std::unique_ptr<SnowOverlayWindow>> overlays;
+    std::vector<QPointer<SnowmanBuilderOverlay>> builderOverlays;
+
+    auto closeBuilderOverlays = [&]() {
+        for (const auto &b : builderOverlays) {
+            if (b) {
+                b->hide();
+                b->deleteLater();
+            }
+        }
+        builderOverlays.clear();
+    };
+
+    auto syncBuilderOverlays = [&]() {
+        if (engine.isBuildingSnowman()) {
+            if (builderOverlays.empty()) {
+                for (QScreen *screen : app.screens()) {
+                    auto *b = new SnowmanBuilderOverlay(&engine, screen);
+                    b->show();
+                    builderOverlays.emplace_back(b);
+                }
+            }
+        } else {
+            closeBuilderOverlays();
+        }
+    };
 
     auto syncScreens = [&]() {
         overlays.clear();
+        closeBuilderOverlays();
         QRectF totalBounds;
         std::vector<QRectF> screenRects;
         for (QScreen *screen : app.screens()) {
@@ -171,11 +225,14 @@ int main(int argc, char *argv[]) {
             });
         }
         engine.setVirtualBounds(totalBounds, screenRects);
+        syncBuilderOverlays();
     };
 
     syncScreens();
     QObject::connect(&app, &QGuiApplication::screenAdded, &app, [&](QScreen *) { syncScreens(); });
     QObject::connect(&app, &QGuiApplication::screenRemoved, &app, [&](QScreen *) { syncScreens(); });
+    QObject::connect(&engine, &SnowEngine::stateChanged, &app, syncBuilderOverlays, Qt::QueuedConnection);
+    QObject::connect(&engine, &SnowEngine::snowmanBuildFinished, &app, syncBuilderOverlays, Qt::QueuedConnection);
 
     // Load KWin window tracker script once event loop starts
     QTimer::singleShot(150, &bridge, &DBusBridge::ensureKWinScriptLoaded);
@@ -198,6 +255,22 @@ int main(int argc, char *argv[]) {
         engine.clearAllSnow(true);
     });
 
+    QAction *buildSnowmanAction = trayMenu.addAction(QStringLiteral("Слепить снеговика"));
+    QObject::connect(buildSnowmanAction, &QAction::triggered, &engine, [&]() {
+        engine.beginSnowmanBuild();
+    });
+
+    QAction *clearSnowmenAction = trayMenu.addAction(QStringLiteral("Убрать снеговиков"));
+    clearSnowmenAction->setEnabled(!engine.snowmen().empty());
+    QObject::connect(clearSnowmenAction, &QAction::triggered, &engine, [&]() {
+        engine.clearSnowmen(true);
+    });
+    QObject::connect(&engine, &SnowEngine::stateChanged, clearSnowmenAction, [&]() {
+        clearSnowmenAction->setEnabled(!engine.snowmen().empty());
+    });
+
+    trayMenu.addSeparator();
+
     QMenu *intensityMenu = trayMenu.addMenu(QStringLiteral("Интенсивность"));
     auto *intensityGroup = new QActionGroup(intensityMenu);
     intensityGroup->setExclusive(true);
@@ -209,6 +282,9 @@ int main(int argc, char *argv[]) {
         intensityGroup->addAction(act);
         QObject::connect(act, &QAction::triggered, &engine, [&engine, level]() {
             engine.setIntensity(level);
+        });
+        QObject::connect(&engine, &SnowEngine::stateChanged, act, [act, &engine, level]() {
+            act->setChecked(engine.intensity() == level);
         });
     };
     addIntensityItem(QStringLiteral("Лёгкий"), SnowIntensity::Light);
@@ -244,6 +320,15 @@ int main(int argc, char *argv[]) {
     bottomAction->setCheckable(true);
     bottomAction->setChecked(engine.bottomDriftEnabled());
     QObject::connect(bottomAction, &QAction::toggled, &engine, &SnowEngine::setBottomDriftEnabled);
+
+    SnowSettingsDialog settingsDialog(&engine);
+    QAction *settingsAction = trayMenu.addAction(QStringLiteral("Настройки снега..."));
+    QObject::connect(settingsAction, &QAction::triggered, &settingsDialog, [&settingsDialog]() {
+        settingsDialog.syncFromEngine();
+        settingsDialog.show();
+        settingsDialog.raise();
+        settingsDialog.activateWindow();
+    });
 
     trayMenu.addSeparator();
 
@@ -284,6 +369,11 @@ int main(int argc, char *argv[]) {
         for (auto &w : overlays) {
             if (w && w->isVisible()) {
                 w->update();
+            }
+        }
+        for (auto &b : builderOverlays) {
+            if (b && b->isVisible()) {
+                b->update();
             }
         }
     });

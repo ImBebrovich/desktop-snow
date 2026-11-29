@@ -147,9 +147,45 @@ void DBusBridge::setIntensity(int level) {
     else m_engine->setIntensity(SnowIntensity::Blizzard);
 }
 
+void DBusBridge::setFlakeCount(int count) {
+    if (m_engine) {
+        m_engine->setFlakeCount(count);
+    }
+}
+
+void DBusBridge::setFallAngle(double angleDeg) {
+    if (m_engine) {
+        m_engine->setFallAngleDeg(angleDeg);
+    }
+}
+
+void DBusBridge::setSpeedMultiplier(double multiplier) {
+    if (m_engine) {
+        m_engine->setSpeedMultiplier(multiplier);
+    }
+}
+
+void DBusBridge::setMotionBlur(double blur) {
+    if (m_engine) {
+        m_engine->setMotionBlur(blur);
+    }
+}
+
 void DBusBridge::setPassThroughWindows(bool enabled) {
     if (m_engine) {
         m_engine->setAccumulateOnWindows(!enabled);
+    }
+}
+
+void DBusBridge::startSnowmanBuilder() {
+    if (m_engine) {
+        m_engine->beginSnowmanBuild();
+    }
+}
+
+void DBusBridge::clearSnowmen() {
+    if (m_engine) {
+        m_engine->clearSnowmen(true);
     }
 }
 
@@ -164,6 +200,12 @@ QString DBusBridge::statusJson() {
     }
     root[QStringLiteral("enabled")] = m_engine->isEnabled();
     root[QStringLiteral("passThroughWindows")] = !m_engine->accumulateOnWindows();
+    root[QStringLiteral("targetFlakes")] = m_engine->flakeCount();
+    root[QStringLiteral("fallAngleDeg")] = m_engine->fallAngleDeg();
+    root[QStringLiteral("speedMultiplier")] = m_engine->speedMultiplier();
+    root[QStringLiteral("motionBlur")] = m_engine->motionBlur();
+    root[QStringLiteral("buildingSnowman")] = m_engine->isBuildingSnowman();
+    root[QStringLiteral("snowmen")] = static_cast<int>(m_engine->snowmen().size());
     root[QStringLiteral("flakes")] = static_cast<int>(m_engine->snowflakes().size());
     root[QStringLiteral("particles")] = static_cast<int>(m_engine->particles().size());
 

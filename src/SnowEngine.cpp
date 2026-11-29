@@ -63,11 +63,7 @@ void SnowEngine::setVirtualBounds(const QRectF &bounds, const std::vector<QRectF
     const int bottomBuckets = std::max(1, static_cast<int>(std::ceil(m_bounds.width() / TrackedWindow::kBucketWidth)));
     m_bottomDrift.resize(bottomBuckets, 0.0);
 
-    int targetFlakes = 250;
-    if (m_intensity == SnowIntensity::Light) targetFlakes = 120;
-    else if (m_intensity == SnowIntensity::Blizzard) targetFlakes = 460;
-
-    while (static_cast<int>(m_flakes.size()) < targetFlakes) {
+    while (static_cast<int>(m_flakes.size()) < m_flakeCount) {
         spawnFlake(true);
     }
 }
@@ -97,8 +93,53 @@ void SnowEngine::setBottomDriftEnabled(bool enabled) {
 }
 
 void SnowEngine::setIntensity(SnowIntensity intensity) {
-    if (m_intensity == intensity) return;
     m_intensity = intensity;
+    int count = 300;
+    if (intensity == SnowIntensity::Light) count = 140;
+    else if (intensity == SnowIntensity::Blizzard) count = 650;
+    setFlakeCount(count);
+}
+
+void SnowEngine::setFlakeCount(int count) {
+    const int clamped = std::clamp(count, 0, 50000);
+    if (clamped <= 190) m_intensity = SnowIntensity::Light;
+    else if (clamped <= 450) m_intensity = SnowIntensity::Medium;
+    else m_intensity = SnowIntensity::Blizzard;
+
+    if (m_flakeCount != clamped) {
+        m_flakeCount = clamped;
+        if (m_enabled) {
+            while (static_cast<int>(m_flakes.size()) < m_flakeCount) {
+                spawnFlake(true);
+            }
+            if (static_cast<int>(m_flakes.size()) > m_flakeCount) {
+                m_flakes.resize(static_cast<size_t>(m_flakeCount));
+            }
+        }
+        emit stateChanged();
+    } else {
+        emit stateChanged();
+    }
+}
+
+void SnowEngine::setFallAngleDeg(double angleDeg) {
+    const double clamped = std::clamp(angleDeg, -60.0, 60.0);
+    if (std::abs(m_fallAngleDeg - clamped) < 0.01) return;
+    m_fallAngleDeg = clamped;
+    emit stateChanged();
+}
+
+void SnowEngine::setSpeedMultiplier(double multiplier) {
+    const double clamped = std::clamp(multiplier, 0.25, 3.0);
+    if (std::abs(m_speedMultiplier - clamped) < 0.005) return;
+    m_speedMultiplier = clamped;
+    emit stateChanged();
+}
+
+void SnowEngine::setMotionBlur(double blur) {
+    const double clamped = std::clamp(blur, 0.0, 1.0);
+    if (std::abs(m_motionBlur - clamped) < 0.005) return;
+    m_motionBlur = clamped;
     emit stateChanged();
 }
 
@@ -126,37 +167,55 @@ void SnowEngine::spawnFlake(bool randomY) {
     f.prevY = f.y;
 
     const double depth = randRange(0.0, 1.0);
-    if (depth < 0.42) {
+    if (depth < 0.38) {
+        // Distant fine snow mist
         f.spriteIndex = 0;
-        f.radius = randRange(1.3, 2.0);
-        f.fallSpeed = randRange(42.0, 68.0);
-        f.alpha = randRange(0.45, 0.72);
-        f.swayAmp = randRange(8.0, 16.0);
-    } else if (depth < 0.78) {
+        f.radius = randRange(1.0, 1.7);
+        f.fallSpeed = randRange(30.0, 52.0);
+        f.alpha = randRange(0.30, 0.56);
+        f.swayAmp = randRange(6.0, 14.0);
+        f.rotSpeed = 0.0;
+    } else if (depth < 0.70) {
+        // Crisp midground flakes
         f.spriteIndex = 1;
-        f.radius = randRange(2.1, 3.2);
-        f.fallSpeed = randRange(68.0, 102.0);
-        f.alpha = randRange(0.68, 0.90);
-        f.swayAmp = randRange(14.0, 26.0);
-    } else if (depth < 0.93) {
+        f.radius = randRange(1.9, 2.9);
+        f.fallSpeed = randRange(56.0, 88.0);
+        f.alpha = randRange(0.62, 0.88);
+        f.swayAmp = randRange(12.0, 24.0);
+        f.rotSpeed = 0.0;
+    } else if (depth < 0.84) {
+        // Soft fluffy flakes
         f.spriteIndex = 2;
-        f.radius = randRange(3.2, 4.4);
-        f.fallSpeed = randRange(95.0, 130.0);
-        f.alpha = randRange(0.78, 0.96);
-        f.swayAmp = randRange(18.0, 34.0);
-    } else {
+        f.radius = randRange(2.8, 3.9);
+        f.fallSpeed = randRange(76.0, 110.0);
+        f.alpha = randRange(0.72, 0.92);
+        f.swayAmp = randRange(18.0, 32.0);
+        f.rotSpeed = 0.0;
+    } else if (depth < 0.91) {
+        // Foreground soft out-of-focus bokeh flakes
         f.spriteIndex = 3;
-        f.radius = randRange(4.5, 6.0);
-        f.fallSpeed = randRange(82.0, 118.0);
-        f.alpha = randRange(0.75, 0.95);
-        f.swayAmp = randRange(22.0, 38.0);
+        f.radius = randRange(4.8, 7.6);
+        f.fallSpeed = randRange(105.0, 148.0);
+        f.alpha = randRange(0.26, 0.46);
+        f.swayAmp = randRange(24.0, 42.0);
+        f.rotSpeed = 0.0;
+    } else {
+        // Detailed tumbling crystal snowflakes (4 variants)
+        f.spriteIndex = randInt(4, 7);
+        f.radius = randRange(3.8, 5.8);
+        f.fallSpeed = randRange(56.0, 92.0);
+        f.alpha = randRange(0.72, 0.94);
+        f.swayAmp = randRange(20.0, 36.0);
+        f.rotSpeed = randRange(-1.7, 1.7);
     }
 
     if (m_intensity == SnowIntensity::Blizzard) {
-        f.fallSpeed *= 1.35;
+        f.fallSpeed *= 1.38;
     }
 
-    f.swayFreq = randRange(0.9, 2.3);
+    f.rotation = randRange(0.0, 6.28318);
+    f.shimmerPhase = randRange(0.0, 6.28318);
+    f.swayFreq = randRange(0.85, 2.2);
     f.swayPhase = randRange(0.0, 6.28318);
     m_flakes.push_back(f);
 }
@@ -166,33 +225,50 @@ void SnowEngine::syncWindowsFromJson(const QString &json) {
     if (!doc.isArray()) return;
 
     const QJsonArray arr = doc.array();
-    QSet<QString> seen;
-    seen.reserve(arr.size());
+    QSet<QString> seenWindows;
+    QSet<QString> seenDocks;
+    seenWindows.reserve(arr.size());
 
     for (const QJsonValue &val : arr) {
         if (!val.isObject()) continue;
         const QJsonObject obj = val.toObject();
         const QString id = obj.value(QStringLiteral("id")).toString();
         if (id.isEmpty()) continue;
-        seen.insert(id);
 
+        const double nx = obj.value(QStringLiteral("x")).toDouble();
+        const double ny = obj.value(QStringLiteral("y")).toDouble();
+        const double nw = obj.value(QStringLiteral("w")).toDouble();
+        const double nh = obj.value(QStringLiteral("h")).toDouble();
+        const bool vis = obj.value(QStringLiteral("visible")).toBool();
+        const bool min = obj.value(QStringLiteral("minimized")).toBool();
+        const bool fs = obj.value(QStringLiteral("fullScreen")).toBool();
+
+        if (obj.value(QStringLiteral("dock")).toBool()) {
+            seenDocks.insert(id);
+            if (vis && !min && !fs && nw > 10.0 && nh > 10.0) {
+                m_docks[id] = QRectF(nx, ny, nw, nh);
+            } else {
+                m_docks.remove(id);
+            }
+            continue;
+        }
+
+        seenWindows.insert(id);
         TrackedWindow &win = m_windows[id];
         win.id = id;
-        applyWindowData(
-            win,
-            obj.value(QStringLiteral("x")).toDouble(),
-            obj.value(QStringLiteral("y")).toDouble(),
-            obj.value(QStringLiteral("w")).toDouble(),
-            obj.value(QStringLiteral("h")).toDouble(),
-            obj.value(QStringLiteral("z")).toInt(),
-            obj.value(QStringLiteral("visible")).toBool(),
-            obj.value(QStringLiteral("minimized")).toBool(),
-            obj.value(QStringLiteral("fullScreen")).toBool()
-        );
+        applyWindowData(win, nx, ny, nw, nh, obj.value(QStringLiteral("z")).toInt(), vis, min, fs);
+    }
+
+    for (auto it = m_docks.begin(); it != m_docks.end();) {
+        if (!seenDocks.contains(it.key())) {
+            it = m_docks.erase(it);
+        } else {
+            ++it;
+        }
     }
 
     for (auto it = m_windows.begin(); it != m_windows.end();) {
-        if (!seen.contains(it.key())) {
+        if (!seenWindows.contains(it.key())) {
             if (it.value().visible && it.value().maxSnow() > 0.35) {
                 shedAllSnowFromWindow(it.value(), 0.0, 0.0);
             }
@@ -211,22 +287,30 @@ void SnowEngine::updateWindowFromJson(const QString &json) {
     const QString id = obj.value(QStringLiteral("id")).toString();
     if (id.isEmpty()) return;
 
+    const double nx = obj.value(QStringLiteral("x")).toDouble();
+    const double ny = obj.value(QStringLiteral("y")).toDouble();
+    const double nw = obj.value(QStringLiteral("w")).toDouble();
+    const double nh = obj.value(QStringLiteral("h")).toDouble();
+    const bool vis = obj.value(QStringLiteral("visible")).toBool();
+    const bool min = obj.value(QStringLiteral("minimized")).toBool();
+    const bool fs = obj.value(QStringLiteral("fullScreen")).toBool();
+
+    if (obj.value(QStringLiteral("dock")).toBool()) {
+        if (vis && !min && !fs && nw > 10.0 && nh > 10.0) {
+            m_docks[id] = QRectF(nx, ny, nw, nh);
+        } else {
+            m_docks.remove(id);
+        }
+        return;
+    }
+
     TrackedWindow &win = m_windows[id];
     win.id = id;
-    applyWindowData(
-        win,
-        obj.value(QStringLiteral("x")).toDouble(),
-        obj.value(QStringLiteral("y")).toDouble(),
-        obj.value(QStringLiteral("w")).toDouble(),
-        obj.value(QStringLiteral("h")).toDouble(),
-        obj.value(QStringLiteral("z")).toInt(),
-        obj.value(QStringLiteral("visible")).toBool(),
-        obj.value(QStringLiteral("minimized")).toBool(),
-        obj.value(QStringLiteral("fullScreen")).toBool()
-    );
+    applyWindowData(win, nx, ny, nw, nh, obj.value(QStringLiteral("z")).toInt(), vis, min, fs);
 }
 
 void SnowEngine::removeWindowById(const QString &id) {
+    m_docks.remove(id);
     auto it = m_windows.find(id);
     if (it != m_windows.end()) {
         if (it.value().visible && it.value().maxSnow() > 0.35) {
@@ -697,7 +781,12 @@ void SnowEngine::depositSnowOnWindow(TrackedWindow &win, double worldX, double a
     for (int k = -2; k <= 2; ++k) {
         const int j = idx + k;
         if (j >= 0 && j < n) {
-            win.snowHeights[j] = std::min(TrackedWindow::kMaxSnowHeight, win.snowHeights[j] + amount * kKernel[k + 2]);
+            // Natural undulating drift height limit instead of a flat ceiling
+            const double duneCap = std::min(
+                TrackedWindow::kMaxSnowHeight,
+                18.0 + 4.4 * std::sin(j * 0.13) + 3.1 * std::cos(j * 0.055 + 1.1)
+            );
+            win.snowHeights[j] = std::min(duneCap, win.snowHeights[j] + amount * kKernel[k + 2]);
         }
     }
 }
@@ -840,12 +929,7 @@ void SnowEngine::step(double dt) {
     const double targetWind = 10.0 * std::sin(m_simTime * 0.23) + 6.0 * std::sin(m_simTime * 0.57 + 1.2);
     m_wind += (targetWind - m_wind) * std::min(1.0, dt * 1.5);
 
-    int targetFlakes = 0;
-    if (m_enabled) {
-        if (m_intensity == SnowIntensity::Light) targetFlakes = 120;
-        else if (m_intensity == SnowIntensity::Medium) targetFlakes = 250;
-        else targetFlakes = 460;
-    }
+    const int targetFlakes = m_enabled ? m_flakeCount : 0;
 
     while (static_cast<int>(m_flakes.size()) < targetFlakes) {
         spawnFlake(false);
@@ -862,13 +946,27 @@ void SnowEngine::step(double dt) {
         return a->z > b->z;
     });
 
-    // Update falling snowflakes
+    // Update falling snowflakes with configurable angle, speed, eddies & depth-scaled wind
+    const double angleRad = m_fallAngleDeg * (3.14159265358979323846 / 180.0);
+    const double sinA = std::sin(angleRad);
+    const double cosA = std::cos(angleRad);
+
     for (size_t i = 0; i < m_flakes.size();) {
         Snowflake &f = m_flakes[i];
         f.prevY = f.y;
+
+        const double baseSpeed = f.fallSpeed * m_speedMultiplier;
         const double swayVx = f.swayAmp * std::cos(m_simTime * f.swayFreq + f.swayPhase);
-        f.x += (m_wind + swayVx) * dt;
-        f.y += f.fallSpeed * dt;
+        const double eddy = 13.0 * std::sin(f.y * 0.0045 + f.x * 0.0025 + m_simTime * 0.65)
+                          + 7.5 * std::cos(f.x * 0.005 - m_simTime * 0.9);
+        const double windScale = 0.55 + f.radius * 0.14;
+
+        f.vx = baseSpeed * sinA + (m_wind * windScale + swayVx + eddy) * std::sqrt(m_speedMultiplier);
+        f.vy = std::max(12.0, baseSpeed * cosA + 6.0 * std::sin(m_simTime * f.swayFreq * 0.7 + f.swayPhase));
+
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.rotation += f.rotSpeed * m_speedMultiplier * dt;
 
         if (f.x < m_bounds.left() - 60.0) f.x = m_bounds.right() + 55.0;
         else if (f.x > m_bounds.right() + 60.0) f.x = m_bounds.left() - 55.0;
@@ -939,7 +1037,8 @@ void SnowEngine::step(double dt) {
         }
 
         const double windFactor = (p.kind == ParticleKind::Powder) ? 1.15 : 0.45;
-        p.vx += (m_wind * windFactor - p.vx * p.drag) * dt;
+        const double angleWind = sinA * 120.0 * m_speedMultiplier;
+        p.vx += ((m_wind + angleWind) * windFactor - p.vx * p.drag) * dt;
         p.vy += (kGravity * p.gravityScale - p.vy * (p.drag * 0.38)) * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -991,4 +1090,566 @@ void SnowEngine::step(double dt) {
     if (m_bottomDriftEnabled) {
         relaxBottomDrift();
     }
+    updateSnowmen(dt);
+}
+
+const TrackedWindow *SnowEngine::findWindowById(const QString &id) const {
+    if (id.isEmpty()) return nullptr;
+    auto it = m_windows.constFind(id);
+    if (it == m_windows.constEnd() || !it.value().visible) return nullptr;
+    return &it.value();
+}
+
+double SnowEngine::floorYAt(double worldX) const {
+    QRectF screenRect = m_bounds;
+    for (const QRectF &sr : m_screenRects) {
+        if (worldX >= sr.left() && worldX <= sr.right()) {
+            screenRect = sr;
+            break;
+        }
+    }
+    double bestY = screenRect.bottom();
+    for (auto it = m_docks.constBegin(); it != m_docks.constEnd(); ++it) {
+        const QRectF &d = it.value();
+        if (worldX >= d.left() && worldX <= d.right() &&
+            d.top() > screenRect.top() + screenRect.height() * 0.65 &&
+            d.bottom() >= screenRect.bottom() - 12.0) {
+            bestY = std::min(bestY, d.top());
+        }
+    }
+    return bestY;
+}
+
+void SnowEngine::findLandingSurface(double worldX, double startY, QString &outHostId, double &outY) const {
+    outHostId.clear();
+    const double floorY = floorYAt(worldX);
+    outY = floorY;
+
+    std::vector<const TrackedWindow *> frontToBack = sortedVisibleWindows();
+    std::reverse(frontToBack.begin(), frontToBack.end());
+
+    double bestY = floorY + 1.0;
+    for (const TrackedWindow *win : frontToBack) {
+        if (worldX < win->x + 14.0 || worldX > win->x + win->w - 14.0) continue;
+        if (win->y < startY - 35.0) continue;
+        if (isOccludedAt(worldX, win->y - 1.0, win->z)) continue;
+        if (win->y < bestY) {
+            bestY = win->y;
+            outHostId = win->id;
+            outY = win->y;
+        }
+    }
+}
+
+double SnowEngine::scoopSnowNear(double worldX, double worldY, double radius) {
+    double scooped = 0.0;
+    const double reachY = radius + 24.0;
+
+    for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
+        TrackedWindow &win = it.value();
+        if (!win.visible || std::abs(worldY - win.y) > reachY) continue;
+        if (worldX < win.x - radius || worldX > win.x + win.w + radius) continue;
+
+        const int n = static_cast<int>(win.snowHeights.size());
+        const int cIdx = static_cast<int>((worldX - win.x) / TrackedWindow::kBucketWidth);
+        const int span = std::max(1, static_cast<int>(radius / TrackedWindow::kBucketWidth));
+        for (int i = std::max(0, cIdx - span); i <= std::min(n - 1, cIdx + span); ++i) {
+            if (win.snowHeights[i] > 0.1) {
+                const double take = win.snowHeights[i] * 0.45;
+                win.snowHeights[i] -= take;
+                scooped += take;
+            }
+        }
+    }
+
+    if (m_bottomDriftEnabled && std::abs(worldY - m_bounds.bottom()) <= reachY) {
+        const int n = static_cast<int>(m_bottomDrift.size());
+        const int cIdx = static_cast<int>((worldX - m_bounds.left()) / TrackedWindow::kBucketWidth);
+        const int span = std::max(1, static_cast<int>(radius / TrackedWindow::kBucketWidth));
+        for (int i = std::max(0, cIdx - span); i <= std::min(n - 1, cIdx + span); ++i) {
+            if (m_bottomDrift[i] > 0.1) {
+                const double take = m_bottomDrift[i] * 0.45;
+                m_bottomDrift[i] -= take;
+                scooped += take;
+            }
+        }
+    }
+    return scooped;
+}
+
+void SnowEngine::beginSnowmanBuild() {
+    m_roll = SnowballRollPreview{};
+    m_roll.active = true;
+    m_roll.stage = 0;
+    m_roll.radius = 20.0;
+    emit stateChanged();
+}
+
+void SnowEngine::cancelSnowmanBuild() {
+    if (!m_roll.active) return;
+    // Remove incomplete snowman if canceled mid-way
+    if (!m_roll.targetSnowmanId.isEmpty()) {
+        for (size_t i = 0; i < m_snowmen.size(); ++i) {
+            if (m_snowmen[i].id == m_roll.targetSnowmanId && m_snowmen[i].stage < 3) {
+                shatterSnowman(m_snowmen[i], 0.0, 0.0);
+                m_snowmen.erase(m_snowmen.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
+        }
+    }
+    m_roll = SnowballRollPreview{};
+    emit stateChanged();
+}
+
+void SnowEngine::beginRollBall(double worldX, double worldY) {
+    if (!m_roll.active) return;
+    m_roll.dragging = true;
+    m_roll.x = worldX;
+    m_roll.y = worldY;
+    m_roll.rollAngle = 0.0;
+
+    if (m_roll.stage == 0) m_roll.radius = 18.0;
+    else if (m_roll.stage == 1) m_roll.radius = 13.0;
+    else m_roll.radius = 9.5;
+}
+
+void SnowEngine::moveRollBall(double worldX, double worldY) {
+    if (!m_roll.active) return;
+    if (!m_roll.dragging) {
+        m_roll.x = worldX;
+        m_roll.y = worldY;
+        return;
+    }
+
+    const double dx = worldX - m_roll.x;
+    const double dy = worldY - m_roll.y;
+    const double dist = std::hypot(dx, dy);
+
+    m_roll.x = worldX;
+    m_roll.y = worldY;
+    m_roll.rollAngle += dx / std::max(8.0, m_roll.radius);
+
+    double maxR = 34.0;
+    if (m_roll.stage == 1) {
+        maxR = 25.0;
+        for (const Snowman &sm : m_snowmen) {
+            if (sm.id == m_roll.targetSnowmanId) {
+                maxR = std::min(25.0, sm.rBase * 0.84);
+                break;
+            }
+        }
+    } else if (m_roll.stage == 2) {
+        maxR = 18.0;
+        for (const Snowman &sm : m_snowmen) {
+            if (sm.id == m_roll.targetSnowmanId) {
+                maxR = std::min(18.0, sm.rMid * 0.82);
+                break;
+            }
+        }
+    }
+
+    const double scooped = scoopSnowNear(worldX, worldY, m_roll.radius);
+    const double growth = dist * 0.055 + scooped * 0.14;
+    m_roll.radius = std::min(maxR, m_roll.radius + growth);
+
+    if (dist > 6.0 && static_cast<int>(m_particles.size()) < kMaxParticles && randRange(0.0, 1.0) < 0.45) {
+        DislodgedParticle p;
+        p.kind = ParticleKind::Powder;
+        p.x = worldX + randRange(-m_roll.radius * 0.5, m_roll.radius * 0.5);
+        p.y = worldY + m_roll.radius * 0.65;
+        p.prevY = p.y;
+        p.vx = -dx * 2.5 + randRange(-35.0, 35.0);
+        p.vy = -randRange(10.0, 45.0);
+        p.radius = randRange(2.0, 3.6);
+        p.alpha = randRange(0.45, 0.72);
+        p.drag = 4.2;
+        p.gravityScale = 0.35;
+        p.maxLife = randRange(0.9, 1.8);
+        m_particles.push_back(p);
+    }
+}
+
+bool SnowEngine::endRollBall(double worldX, double worldY) {
+    if (!m_roll.active) return false;
+    m_roll.dragging = false;
+    m_roll.x = worldX;
+    m_roll.y = worldY;
+
+    if (m_roll.stage == 0) {
+        Snowman sm;
+        sm.id = QStringLiteral("snowman-%1").arg(m_nextSnowmanSeq++);
+        sm.stage = 1;
+        sm.rBase = std::clamp(m_roll.radius, 18.0, 34.0);
+        sm.rMid = sm.rBase * 0.73;
+        sm.rHead = sm.rBase * 0.50;
+        sm.scarfColorIndex = randInt(0, 4);
+        sm.hatStyle = randInt(0, 2);
+        sm.swayPhase = randRange(0.0, 6.28318);
+
+        QString hostId;
+        double surfaceY = m_bounds.bottom();
+        findLandingSurface(worldX, worldY, hostId, surfaceY);
+
+        sm.hostWindowId = hostId;
+        if (const TrackedWindow *win = findWindowById(hostId)) {
+            sm.relX = std::clamp(worldX - win->x, sm.rBase + 4.0, std::max(sm.rBase + 4.0, win->w - sm.rBase - 4.0));
+            sm.x = win->x + sm.relX;
+        } else {
+            sm.relX = std::clamp(worldX, m_bounds.left() + sm.rBase, m_bounds.right() - sm.rBase);
+            sm.x = sm.relX;
+        }
+        sm.y = std::min(worldY + sm.rBase, surfaceY);
+        sm.grounded = (sm.y >= surfaceY - 1.5);
+        if (sm.grounded) {
+            sm.y = surfaceY;
+        }
+
+        m_snowmen.push_back(sm);
+        m_roll.stage = 1;
+        m_roll.targetSnowmanId = sm.id;
+        m_roll.radius = sm.rMid * 0.75;
+        emit stateChanged();
+        return false;
+    }
+
+    Snowman *target = nullptr;
+    for (Snowman &sm : m_snowmen) {
+        if (sm.id == m_roll.targetSnowmanId) {
+            target = &sm;
+            break;
+        }
+    }
+    if (!target) {
+        m_roll = SnowballRollPreview{};
+        emit snowmanBuildFinished();
+        emit stateChanged();
+        return true;
+    }
+
+    if (m_roll.stage == 1) {
+        target->rMid = std::clamp(m_roll.radius, 12.0, std::min(25.0, target->rBase * 0.84));
+        target->stage = 2;
+        target->tiltVel += randRange(-1.8, 1.8);
+        const double seamY = target->y - target->rBase * 1.75;
+        for (int k = 0; k < 10 && static_cast<int>(m_particles.size()) < kMaxParticles; ++k) {
+            DislodgedParticle p;
+            p.kind = ParticleKind::Powder;
+            p.x = target->x + randRange(-target->rMid, target->rMid);
+            p.y = seamY + randRange(-4.0, 4.0);
+            p.prevY = p.y;
+            p.vx = randRange(-70.0, 70.0);
+            p.vy = -randRange(15.0, 65.0);
+            p.radius = randRange(2.0, 3.6);
+            p.alpha = 0.7;
+            p.drag = 4.0;
+            p.gravityScale = 0.4;
+            p.maxLife = 1.4;
+            m_particles.push_back(p);
+        }
+        m_roll.stage = 2;
+        m_roll.radius = target->rMid * 0.65;
+        emit stateChanged();
+        return false;
+    }
+
+    // Stage 2 -> finish head & accessories!
+    target->rHead = std::clamp(m_roll.radius, 9.0, std::min(18.0, target->rMid * 0.82));
+    target->stage = 3;
+    target->tiltVel += randRange(-2.5, 2.5);
+
+    const double topY = target->y - target->rBase * 1.65 - target->rMid * 1.60 - target->rHead;
+    for (int k = 0; k < 24 && static_cast<int>(m_particles.size()) < kMaxParticles; ++k) {
+        DislodgedParticle p;
+        p.kind = (k % 3 == 0) ? ParticleKind::Powder : ParticleKind::Flake;
+        p.x = target->x + randRange(-target->rBase, target->rBase);
+        p.y = topY + randRange(-14.0, 26.0);
+        p.prevY = p.y;
+        p.vx = randRange(-120.0, 120.0);
+        p.vy = -randRange(35.0, 140.0);
+        p.radius = randRange(2.2, 4.4);
+        p.alpha = 0.92;
+        p.drag = 2.4;
+        p.gravityScale = 0.65;
+        p.maxLife = randRange(1.8, 3.4);
+        m_particles.push_back(p);
+    }
+
+    m_roll = SnowballRollPreview{};
+    emit snowmanBuildFinished();
+    emit stateChanged();
+    return true;
+}
+
+void SnowEngine::clearSnowmen(bool shatter) {
+    if (m_snowmen.empty()) return;
+    if (shatter) {
+        for (const Snowman &sm : m_snowmen) {
+            shatterSnowman(sm, 0.0, 0.0);
+        }
+    }
+    m_snowmen.clear();
+    if (m_roll.active) {
+        m_roll = SnowballRollPreview{};
+        emit snowmanBuildFinished();
+    }
+    emit stateChanged();
+}
+
+void SnowEngine::shatterSnowman(const Snowman &sm, double impulseVx, double impulseVy) {
+    const double baseCy = sm.y - sm.rBase;
+    const double midCy = sm.y - sm.rBase * 1.68 - sm.rMid * 0.72;
+    const double headCy = midCy - sm.rMid * 0.82 - sm.rHead * 0.85;
+
+    auto spawnBurstAt = [&](double cx, double cy, double r, int clumps, int flakes) {
+        for (int k = 0; k < clumps && static_cast<int>(m_particles.size()) < kMaxParticles; ++k) {
+            DislodgedParticle p;
+            p.kind = ParticleKind::Clump;
+            p.x = cx + randRange(-r * 0.6, r * 0.6);
+            p.y = cy + randRange(-r * 0.6, r * 0.6);
+            p.prevY = p.y;
+            p.vx = impulseVx * 0.4 + randRange(-140.0, 140.0);
+            p.vy = impulseVy * 0.2 - randRange(40.0, 150.0);
+            p.radius = randRange(3.6, 7.6);
+            p.rotation = randRange(0.0, 6.28318);
+            p.rotSpeed = randRange(-8.0, 8.0);
+            p.drag = 0.9;
+            p.gravityScale = 1.1;
+            p.shapeSeed = randInt(0, 10000);
+            p.maxLife = randRange(3.5, 6.5);
+            p.ignoreWindowId = sm.hostWindowId;
+            p.ignoreTimer = 0.45;
+            m_particles.push_back(p);
+        }
+        for (int k = 0; k < flakes && static_cast<int>(m_particles.size()) < kMaxParticles; ++k) {
+            DislodgedParticle p;
+            p.kind = (k % 2 == 0) ? ParticleKind::Flake : ParticleKind::Powder;
+            p.x = cx + randRange(-r, r);
+            p.y = cy + randRange(-r, r);
+            p.prevY = p.y;
+            p.vx = impulseVx * 0.3 + randRange(-160.0, 160.0);
+            p.vy = -randRange(20.0, 130.0);
+            p.radius = randRange(2.2, 4.2);
+            p.alpha = 0.88;
+            p.drag = (p.kind == ParticleKind::Powder) ? 4.0 : 2.0;
+            p.gravityScale = (p.kind == ParticleKind::Powder) ? 0.4 : 0.8;
+            p.maxLife = randRange(1.8, 4.0);
+            p.ignoreWindowId = sm.hostWindowId;
+            p.ignoreTimer = 0.45;
+            m_particles.push_back(p);
+        }
+    };
+
+    spawnBurstAt(sm.x, baseCy, sm.rBase, 8, 12);
+    if (sm.stage >= 2) spawnBurstAt(sm.x, midCy, sm.rMid, 6, 10);
+    if (sm.stage >= 3) spawnBurstAt(sm.x, headCy, sm.rHead, 4, 8);
+}
+
+void SnowEngine::updateSnowmen(double dt) {
+    for (size_t i = 0; i < m_snowmen.size();) {
+        Snowman &sm = m_snowmen[i];
+        bool shattered = false;
+
+        if (!sm.hostWindowId.isEmpty()) {
+            const TrackedWindow *host = findWindowById(sm.hostWindowId);
+            if (!host) {
+                // Host window was minimized, hidden, or closed: detach and fall
+                sm.hostWindowId.clear();
+                sm.grounded = false;
+                sm.vy = 0.0;
+            } else {
+                const double clampedRel = std::clamp(sm.relX, sm.rBase + 4.0, std::max(sm.rBase + 4.0, host->w - sm.rBase - 4.0));
+                sm.relX = clampedRel;
+                sm.x = host->x + clampedRel;
+
+                if (sm.grounded) {
+                    sm.y = host->y;
+                }
+
+                // Wobble & damage when shaking host window
+                if (std::abs(host->smoothVx) > 20.0 || host->shakeEnergy > 0.1) {
+                    sm.tiltVel += (-host->smoothVx * 0.0045) * dt * 15.0;
+                }
+                if (host->shakeEnergy > 0.85) {
+                    sm.damage += (host->shakeEnergy - 0.75) * 1.45 * dt;
+                    if (randRange(0.0, 1.0) < 0.35 && static_cast<int>(m_particles.size()) < kMaxParticles) {
+                        DislodgedParticle p;
+                        p.kind = ParticleKind::Powder;
+                        p.x = sm.x + randRange(-sm.rBase, sm.rBase);
+                        p.y = sm.y - randRange(sm.rBase * 0.5, sm.totalHeight() * 0.85);
+                        p.prevY = p.y;
+                        p.vx = -host->smoothVx * 0.25 + randRange(-70.0, 70.0);
+                        p.vy = -randRange(10.0, 60.0);
+                        p.radius = randRange(2.2, 3.8);
+                        p.alpha = 0.72;
+                        p.drag = 4.0;
+                        p.gravityScale = 0.4;
+                        p.maxLife = 1.6;
+                        m_particles.push_back(p);
+                    }
+                } else {
+                    sm.damage = std::max(0.0, sm.damage - dt * 0.5);
+                }
+
+                if (sm.damage >= 1.0) {
+                    shatterSnowman(sm, host->smoothVx, host->smoothVy);
+                    shattered = true;
+                }
+            }
+        }
+
+        if (!shattered && sm.hostWindowId.isEmpty() && sm.grounded && !sm.beingDragged) {
+            sm.y = floorYAt(sm.x);
+        }
+
+        if (!shattered && !sm.grounded && !sm.beingDragged) {
+            const double prevY = sm.y;
+            sm.vy += kGravity * dt;
+            sm.y += sm.vy * dt;
+
+            QString landHost;
+            double landY = m_bounds.bottom();
+            findLandingSurface(sm.x, prevY, landHost, landY);
+            if (sm.y >= landY) {
+                sm.y = landY;
+                sm.grounded = true;
+                sm.hostWindowId = landHost;
+                if (const TrackedWindow *win = findWindowById(landHost)) {
+                    sm.relX = sm.x - win->x;
+                } else {
+                    sm.relX = sm.x;
+                }
+
+                // Soft snow puff on landing
+                for (int k = 0; k < 8 && static_cast<int>(m_particles.size()) < kMaxParticles; ++k) {
+                    DislodgedParticle p;
+                    p.kind = ParticleKind::Powder;
+                    p.x = sm.x + randRange(-sm.rBase, sm.rBase);
+                    p.y = sm.y - 2.0;
+                    p.prevY = p.y;
+                    p.vx = randRange(-85.0, 85.0);
+                    p.vy = -randRange(15.0, 55.0);
+                    p.radius = randRange(2.2, 3.6);
+                    p.alpha = 0.75;
+                    p.drag = 4.2;
+                    p.gravityScale = 0.35;
+                    p.maxLife = 1.4;
+                    m_particles.push_back(p);
+                }
+                sm.vy = 0.0;
+            }
+        }
+
+        if (!shattered) {
+            // Damped harmonic spring for cute snowman wobble
+            const double springAcc = -42.0 * sm.tiltAngle - 6.5 * sm.tiltVel;
+            sm.tiltVel += springAcc * dt;
+            sm.tiltAngle = std::clamp(sm.tiltAngle + sm.tiltVel * dt, -0.45, 0.45);
+            ++i;
+        } else {
+            if (m_roll.active && m_roll.targetSnowmanId == sm.id) {
+                m_roll = SnowballRollPreview{};
+                emit snowmanBuildFinished();
+            }
+            m_snowmen.erase(m_snowmen.begin() + static_cast<std::ptrdiff_t>(i));
+            emit stateChanged();
+        }
+    }
+}
+
+QString SnowEngine::hitTestSnowman(double worldX, double worldY) const {
+    for (int i = static_cast<int>(m_snowmen.size()) - 1; i >= 0; --i) {
+        const Snowman &sm = m_snowmen[i];
+        if (!sm.boundingRect().contains(worldX, worldY)) continue;
+
+        if (!sm.hostWindowId.isEmpty()) {
+            if (const TrackedWindow *host = findWindowById(sm.hostWindowId)) {
+                if (isOccludedAt(worldX, worldY, host->z)) continue;
+            }
+        }
+        return sm.id;
+    }
+    return QString();
+}
+
+bool SnowEngine::beginDragSnowman(double worldX, double worldY) {
+    if (m_roll.active) return false;
+    const QString hitId = hitTestSnowman(worldX, worldY);
+    if (hitId.isEmpty()) return false;
+
+    for (Snowman &sm : m_snowmen) {
+        if (sm.id == hitId) {
+            sm.beingDragged = true;
+            sm.hostWindowId.clear();
+            sm.grounded = false;
+            sm.vy = 0.0;
+            sm.damage = 0.0;
+            m_dragSnowmanId = sm.id;
+            m_dragOffsetX = sm.x - worldX;
+            m_dragOffsetY = sm.y - worldY;
+            m_dragPrevX = worldX;
+            return true;
+        }
+    }
+    return false;
+}
+
+void SnowEngine::moveDragSnowman(double worldX, double worldY) {
+    if (m_dragSnowmanId.isEmpty()) return;
+    for (Snowman &sm : m_snowmen) {
+        if (sm.id == m_dragSnowmanId) {
+            const double dx = worldX - m_dragPrevX;
+            m_dragPrevX = worldX;
+
+            sm.x = std::clamp(worldX + m_dragOffsetX, m_bounds.left() + sm.rBase, m_bounds.right() - sm.rBase);
+            sm.y = std::clamp(worldY + m_dragOffsetY, m_bounds.top() + sm.totalHeight(), floorYAt(sm.x));
+            sm.tiltVel = std::clamp(sm.tiltVel - dx * 0.09, -4.5, 4.5);
+
+            if (std::abs(dx) > 8.0 && static_cast<int>(m_particles.size()) < kMaxParticles && randRange(0.0, 1.0) < 0.35) {
+                DislodgedParticle p;
+                p.kind = ParticleKind::Powder;
+                p.x = sm.x + randRange(-sm.rBase * 0.6, sm.rBase * 0.6);
+                p.y = sm.y - randRange(4.0, sm.totalHeight() * 0.7);
+                p.prevY = p.y;
+                p.vx = -dx * 1.5 + randRange(-40.0, 40.0);
+                p.vy = randRange(-20.0, 30.0);
+                p.radius = randRange(2.0, 3.4);
+                p.alpha = 0.65;
+                p.drag = 4.0;
+                p.gravityScale = 0.4;
+                p.maxLife = 1.2;
+                m_particles.push_back(p);
+            }
+            return;
+        }
+    }
+}
+
+void SnowEngine::endDragSnowman(double worldX, double worldY) {
+    if (m_dragSnowmanId.isEmpty()) return;
+    for (Snowman &sm : m_snowmen) {
+        if (sm.id == m_dragSnowmanId) {
+            sm.x = std::clamp(worldX + m_dragOffsetX, m_bounds.left() + sm.rBase, m_bounds.right() - sm.rBase);
+            sm.y = std::clamp(worldY + m_dragOffsetY, m_bounds.top() + sm.totalHeight(), floorYAt(sm.x));
+            sm.beingDragged = false;
+            sm.grounded = false;
+            sm.vy = 0.0;
+
+            // Snap gently if dropped right onto or slightly below a window's top edge
+            QString landHost;
+            double landY = m_bounds.bottom();
+            findLandingSurface(sm.x, sm.y - sm.rBase * 0.9, landHost, landY);
+            if (std::abs(sm.y - landY) <= sm.rBase * 1.1) {
+                sm.y = landY;
+                sm.grounded = true;
+                sm.hostWindowId = landHost;
+                if (const TrackedWindow *win = findWindowById(landHost)) {
+                    sm.relX = sm.x - win->x;
+                } else {
+                    sm.relX = sm.x;
+                }
+            }
+            break;
+        }
+    }
+    m_dragSnowmanId.clear();
 }

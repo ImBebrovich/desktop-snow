@@ -18,6 +18,8 @@ LAYER_LIBS="-lLayerShellQtInterface"
 "$MOC" "$PROJECT_DIR/src/SnowEngine.h" -o "$BUILD_DIR/moc_SnowEngine.cpp"
 "$MOC" "$PROJECT_DIR/src/DBusBridge.h" -o "$BUILD_DIR/moc_DBusBridge.cpp"
 "$MOC" "$PROJECT_DIR/src/SnowOverlayWindow.h" -o "$BUILD_DIR/moc_SnowOverlayWindow.cpp"
+"$MOC" "$PROJECT_DIR/src/SnowmanBuilderOverlay.h" -o "$BUILD_DIR/moc_SnowmanBuilderOverlay.cpp"
+"$MOC" "$PROJECT_DIR/src/SnowSettingsDialog.h" -o "$BUILD_DIR/moc_SnowSettingsDialog.cpp"
 
 CXXFLAGS="-O2 -std=c++17 -Wall -Wextra -fPIC $QT_FLAGS $LAYER_FLAGS"
 LDFLAGS="$QT_LIBS $LAYER_LIBS"
@@ -26,10 +28,14 @@ LDFLAGS="$QT_LIBS $LAYER_LIBS"
     "$PROJECT_DIR/src/SnowEngine.cpp" \
     "$PROJECT_DIR/src/DBusBridge.cpp" \
     "$PROJECT_DIR/src/SnowOverlayWindow.cpp" \
+    "$PROJECT_DIR/src/SnowmanBuilderOverlay.cpp" \
+    "$PROJECT_DIR/src/SnowSettingsDialog.cpp" \
     "$PROJECT_DIR/src/main.cpp" \
     "$BUILD_DIR/moc_SnowEngine.cpp" \
     "$BUILD_DIR/moc_DBusBridge.cpp" \
     "$BUILD_DIR/moc_SnowOverlayWindow.cpp" \
+    "$BUILD_DIR/moc_SnowmanBuilderOverlay.cpp" \
+    "$BUILD_DIR/moc_SnowSettingsDialog.cpp" \
     -o "$BUILD_DIR/desktop-snow" \
     $LDFLAGS
 

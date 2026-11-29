@@ -25,7 +25,13 @@ public Q_SLOTS:
     Q_SCRIPTABLE void toggleSnow();
     Q_SCRIPTABLE void clearSnow();
     Q_SCRIPTABLE void setIntensity(int level);
+    Q_SCRIPTABLE void setFlakeCount(int count);
+    Q_SCRIPTABLE void setFallAngle(double angleDeg);
+    Q_SCRIPTABLE void setSpeedMultiplier(double multiplier);
+    Q_SCRIPTABLE void setMotionBlur(double blur);
     Q_SCRIPTABLE void setPassThroughWindows(bool enabled);
+    Q_SCRIPTABLE void startSnowmanBuilder();
+    Q_SCRIPTABLE void clearSnowmen();
     Q_SCRIPTABLE void quitApp();
     Q_SCRIPTABLE QString statusJson();
 

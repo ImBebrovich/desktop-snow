@@ -78,13 +78,18 @@ struct Snowflake {
     double x = 0.0;
     double y = 0.0;
     double prevY = 0.0;
+    double vx = 0.0;
+    double vy = 0.0;
     double radius = 2.5;
     double fallSpeed = 60.0;
     double swayAmp = 18.0;
     double swayFreq = 1.6;
     double swayPhase = 0.0;
+    double rotation = 0.0;
+    double rotSpeed = 0.0;
+    double shimmerPhase = 0.0;
     double alpha = 0.85;
-    int spriteIndex = 0; // 0: tiny dot, 1: soft small, 2: soft medium, 3: crystal large
+    int spriteIndex = 0; // 0: far mist, 1: mid crisp, 2: soft puff, 3: bokeh, 4..7: crystal variants
 };
 
 enum class ParticleKind {
@@ -117,4 +122,52 @@ enum class SnowIntensity {
     Light = 0,
     Medium = 1,
     Blizzard = 2
+};
+
+struct Snowman {
+    QString id;
+    QString hostWindowId; // Empty if standing on screen floor
+    double relX = 0.0;    // X offset relative to host window (or world X on floor)
+    double x = 0.0;       // Current world X (center)
+    double y = 0.0;       // Current world Y (bottom contact point)
+    double vy = 0.0;
+    bool grounded = true;
+
+    int stage = 0;        // 1: base placed, 2: base+mid placed, 3: complete!
+    double rBase = 26.0;
+    double rMid = 19.0;
+    double rHead = 13.0;
+
+    int scarfColorIndex = 0;
+    int hatStyle = 0;
+
+    double tiltAngle = 0.0; // Radians, wobbles when host window shakes
+    double tiltVel = 0.0;
+    double damage = 0.0;
+    double swayPhase = 0.0;
+    bool beingDragged = false;
+
+    QRectF boundingRect() const {
+        const double halfW = std::max(rBase * 1.25, rMid * 1.9);
+        const double topPad = rHead * 1.1;
+        return QRectF(x - halfW, y - totalHeight() - topPad, halfW * 2.0, totalHeight() + topPad + 6.0);
+    }
+
+    double totalHeight() const {
+        double h = rBase * 2.0;
+        if (stage >= 2) h += rMid * 1.65;
+        if (stage >= 3) h += rHead * 1.65;
+        return h;
+    }
+};
+
+struct SnowballRollPreview {
+    bool active = false;
+    bool dragging = false;
+    int stage = 0; // 0: base, 1: mid, 2: head
+    double x = 0.0;
+    double y = 0.0;
+    double radius = 16.0;
+    double rollAngle = 0.0;
+    QString targetSnowmanId;
 };

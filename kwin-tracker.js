@@ -15,7 +15,7 @@ function isTrackable(w) {
     if (!w || w.deleted) {
         return false;
     }
-    if (w.desktopWindow || w.dock || w.popupWindow || w.tooltip ||
+    if (w.desktopWindow || w.popupWindow || w.tooltip ||
         w.notification || w.onScreenDisplay || w.criticalNotification ||
         w.appletPopup || w.splash || w.comboBox || w.dndIcon ||
         w.menu || w.dropdownMenu || w.popupMenu || w.outline) {
@@ -24,7 +24,7 @@ function isTrackable(w) {
     if (w.resourceName === "desktop-snow" || w.desktopFileName === "desktop-snow") {
         return false;
     }
-    return Boolean(w.normalWindow || w.dialog || w.utility);
+    return Boolean(w.normalWindow || w.dialog || w.utility || w.dock);
 }
 
 function isWindowVisible(w) {
@@ -64,7 +64,8 @@ function serializeWindow(w) {
         minimized: Boolean(w.minimized),
         moving: Boolean(w.move),
         resizing: Boolean(w.resize),
-        fullScreen: Boolean(w.fullScreen)
+        fullScreen: Boolean(w.fullScreen),
+        dock: Boolean(w.dock)
     };
 }
 

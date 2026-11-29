@@ -36,7 +36,37 @@ public:
     void setIntensity(SnowIntensity intensity);
     SnowIntensity intensity() const { return m_intensity; }
 
+    void setFlakeCount(int count);
+    int flakeCount() const { return m_flakeCount; }
+
+    void setFallAngleDeg(double angleDeg);
+    double fallAngleDeg() const { return m_fallAngleDeg; }
+
+    void setSpeedMultiplier(double multiplier);
+    double speedMultiplier() const { return m_speedMultiplier; }
+
+    void setMotionBlur(double blur);
+    double motionBlur() const { return m_motionBlur; }
+
     void clearAllSnow(bool dropAsParticles = true);
+
+    // Interactive snowman building & simulation
+    void beginSnowmanBuild();
+    void cancelSnowmanBuild();
+    void beginRollBall(double worldX, double worldY);
+    void moveRollBall(double worldX, double worldY);
+    bool endRollBall(double worldX, double worldY); // returns true if snowman finished
+    void clearSnowmen(bool shatter = true);
+    bool isBuildingSnowman() const { return m_roll.active; }
+    const SnowballRollPreview &rollPreview() const { return m_roll; }
+    const std::vector<Snowman> &snowmen() const { return m_snowmen; }
+
+    QString hitTestSnowman(double worldX, double worldY) const;
+    bool beginDragSnowman(double worldX, double worldY);
+    void moveDragSnowman(double worldX, double worldY);
+    void endDragSnowman(double worldX, double worldY);
+    bool isDraggingSnowman() const { return !m_dragSnowmanId.isEmpty(); }
+    const TrackedWindow *findWindowById(const QString &id) const;
 
     const std::vector<Snowflake> &snowflakes() const { return m_flakes; }
     const std::vector<DislodgedParticle> &particles() const { return m_particles; }
@@ -45,9 +75,11 @@ public:
 
     const std::vector<double> &bottomDrift() const { return m_bottomDrift; }
     QRectF virtualBounds() const { return m_bounds; }
+    double simTime() const { return m_simTime; }
 
 Q_SIGNALS:
     void stateChanged();
+    void snowmanBuildFinished();
 
 private:
     void applyWindowData(TrackedWindow &win, double nx, double ny, double nw, double nh,
@@ -62,6 +94,11 @@ private:
     void relaxBottomDrift();
     bool isOccludedAt(double worldX, double worldY, int targetZ) const;
     void spawnFlake(bool randomY);
+    void updateSnowmen(double dt);
+    void shatterSnowman(const Snowman &sm, double impulseVx, double impulseVy);
+    void findLandingSurface(double worldX, double startY, QString &outHostId, double &outY) const;
+    double floorYAt(double worldX) const;
+    double scoopSnowNear(double worldX, double worldY, double radius);
     double randRange(double lo, double hi);
     int randInt(int lo, int hi);
 
@@ -69,9 +106,17 @@ private:
     std::vector<QRectF> m_screenRects;
 
     QHash<QString, TrackedWindow> m_windows;
+    QHash<QString, QRectF> m_docks;
     std::vector<Snowflake> m_flakes;
     std::vector<DislodgedParticle> m_particles;
     std::vector<double> m_bottomDrift;
+    std::vector<Snowman> m_snowmen;
+    SnowballRollPreview m_roll;
+    int m_nextSnowmanSeq = 1;
+    QString m_dragSnowmanId;
+    double m_dragOffsetX = 0.0;
+    double m_dragOffsetY = 0.0;
+    double m_dragPrevX = 0.0;
 
     QElapsedTimer m_clock;
     double m_simTime = 0.0;
@@ -81,6 +126,10 @@ private:
     bool m_accumulateOnWindows = true;
     bool m_bottomDriftEnabled = false;
     SnowIntensity m_intensity = SnowIntensity::Medium;
+    int m_flakeCount = 300;
+    double m_fallAngleDeg = 0.0;
+    double m_speedMultiplier = 1.0;
+    double m_motionBlur = 0.25;
 
     std::mt19937 m_rng;
 };
