@@ -5,10 +5,12 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QTimer>
 
 namespace {
@@ -30,6 +32,11 @@ DBusBridge::DBusBridge(SnowEngine *engine, const QString &kwinScriptPath, QObjec
     connect(m_kwinWatcher, &QDBusServiceWatcher::serviceRegistered, this, [this]() {
         QTimer::singleShot(400, this, &DBusBridge::ensureKWinScriptLoaded);
     });
+
+    auto *effectsTimer = new QTimer(this);
+    effectsTimer->setInterval(4000);
+    connect(effectsTimer, &QTimer::timeout, this, &DBusBridge::refreshWobblyWindowsState);
+    effectsTimer->start();
 }
 
 DBusBridge::~DBusBridge() {
@@ -96,6 +103,40 @@ void DBusBridge::ensureKWinScriptLoaded() {
         scriptObj.call(QStringLiteral("run"));
     }
     scripting.call(QStringLiteral("start"));
+    refreshWobblyWindowsState();
+}
+
+void DBusBridge::refreshWobblyWindowsState() {
+    if (!m_engine) return;
+
+    bool enabled = false;
+    bool resolved = false;
+
+    QDBusInterface effects(
+        QStringLiteral("org.kde.KWin"),
+        QStringLiteral("/Effects"),
+        QStringLiteral("org.kde.kwin.Effects"),
+        QDBusConnection::sessionBus()
+    );
+    if (effects.isValid()) {
+        QDBusReply<bool> reply = effects.call(QStringLiteral("isEffectLoaded"), QStringLiteral("wobblywindows"));
+        if (reply.isValid()) {
+            enabled = reply.value();
+            resolved = true;
+        }
+    }
+
+    if (!resolved) {
+        const QString kwinRc = QDir::homePath() + QStringLiteral("/.config/kwinrc");
+        if (QFileInfo::exists(kwinRc)) {
+            QSettings cfg(kwinRc, QSettings::IniFormat);
+            cfg.beginGroup(QStringLiteral("Plugins"));
+            enabled = cfg.value(QStringLiteral("wobblywindowsEnabled"), false).toBool();
+            cfg.endGroup();
+        }
+    }
+
+    m_engine->setWobblyWindowsEnabled(enabled);
 }
 
 void DBusBridge::unloadKWinScript() {
@@ -207,6 +248,7 @@ QString DBusBridge::statusJson() {
     root[QStringLiteral("fallAngleDeg")] = m_engine->fallAngleDeg();
     root[QStringLiteral("speedMultiplier")] = m_engine->speedMultiplier();
     root[QStringLiteral("motionBlur")] = m_engine->motionBlur();
+    root[QStringLiteral("wobblyWindowsEnabled")] = m_engine->wobblyWindowsEnabled();
     root[QStringLiteral("buildingSnowman")] = m_engine->isBuildingSnowman();
     root[QStringLiteral("snowmen")] = static_cast<int>(m_engine->snowmen().size());
     root[QStringLiteral("flakes")] = static_cast<int>(m_engine->snowflakes().size());

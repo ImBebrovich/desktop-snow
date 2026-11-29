@@ -15,6 +15,8 @@ struct TrackedWindow {
     bool visible = false;
     bool minimized = false;
     bool fullScreen = false;
+    bool moving = false;
+    bool resizing = false;
 
     // Snow accumulation heightfield across top edge (each bucket is kBucketWidth px wide)
     static constexpr double kBucketWidth = 4.0;
@@ -27,11 +29,17 @@ struct TrackedWindow {
     double advectAccum = 0.0;  // sub-bucket advection accumulator
     double liftY = 0.0;        // vertical offset (negative = lifted above titlebar)
     double liftVy = 0.0;
+    double visualOffsetX = 0.0; // damped spring offset to follow KWin Wobbly Windows lag
+    double visualOffsetY = 0.0;
+    double visualVelX = 0.0;
+    double visualVelY = 0.0;
+    double wobbleTimer = 0.0;   // active while wobbly window is moving/resizing/settling
 
     // Velocity & shake detection state
     bool hasPrevPos = false;
     double prevX = 0.0;
     double prevY = 0.0;
+    double prevFrameY = 0.0;
     qint64 lastMoveMs = 0;
     double instVx = 0.0;
     double instVy = 0.0;

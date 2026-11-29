@@ -105,6 +105,66 @@ void testSnowmanBuildDragAndClear() {
     assert(!engine.particles().empty());
 }
 
+void testWobblyWindowsLagAndSettle() {
+    SnowEngine engine;
+    engine.setVirtualBounds(QRectF(0, 0, 1920, 1080), {QRectF(0, 0, 1920, 1080)});
+    engine.setWobblyWindowsEnabled(true);
+    assert(engine.wobblyWindowsEnabled());
+
+    engine.syncWindowsFromJson(QStringLiteral(R"([
+        {"id":"w1","x":300,"y":300,"w":500,"h":300,"z":1,"visible":true,"minimized":false,"fullScreen":false,"dock":false,"moving":false,"resizing":false}
+    ])"));
+
+    // Move window down by 20px while dragging: visualOffsetY should lag negative (above new frameY)
+    engine.updateWindowFromJson(QStringLiteral(
+        R"({"id":"w1","x":300,"y":320,"w":500,"h":300,"z":1,"visible":true,"minimized":false,"fullScreen":false,"dock":false,"moving":true,"resizing":false})"
+    ));
+
+    const TrackedWindow *win = engine.findWindowById(QStringLiteral("w1"));
+    assert(win != nullptr);
+    assert(win->visualOffsetY < -1.0);
+    assert(win->wobbleTimer > 0.0);
+    assert(win->liftY >= -4.5);
+
+    // Release and step forward ~1 second: damped spring should settle back to 0
+    engine.updateWindowFromJson(QStringLiteral(
+        R"({"id":"w1","x":300,"y":320,"w":500,"h":300,"z":1,"visible":true,"minimized":false,"fullScreen":false,"dock":false,"moving":false,"resizing":false})"
+    ));
+    for (int i = 0; i < 65; ++i) {
+        engine.step(0.016);
+    }
+    win = engine.findWindowById(QStringLiteral("w1"));
+    assert(win != nullptr);
+    assert(std::abs(win->visualOffsetY) < 0.25);
+    assert(win->wobbleTimer == 0.0);
+}
+
+void testUpwardMovingWindowCatchesSnow() {
+    SnowEngine engine;
+    engine.setVirtualBounds(QRectF(0, 0, 1920, 1080), {QRectF(0, 0, 1920, 1080)});
+    engine.setFlakeCount(1500);
+    engine.setEnabled(true);
+
+    engine.syncWindowsFromJson(QStringLiteral(R"([
+        {"id":"w1","x":200,"y":600,"w":1200,"h":300,"z":1,"visible":true,"minimized":false,"fullScreen":false,"dock":false,"moving":false,"resizing":false}
+    ])"));
+
+    // Let flakes populate the sky above the window
+    for (int i = 0; i < 20; ++i) {
+        engine.step(0.016);
+    }
+    const double snowBefore = engine.findWindowById(QStringLiteral("w1"))->totalSnow();
+
+    // Sweep window upward by 8px: flakes in the swept band should land rather than tunnel through
+    engine.updateWindowFromJson(QStringLiteral(
+        R"({"id":"w1","x":200,"y":592,"w":1200,"h":300,"z":1,"visible":true,"minimized":false,"fullScreen":false,"dock":false,"moving":true,"resizing":false})"
+    ));
+    engine.step(0.016);
+
+    const double snowAfter = engine.findWindowById(QStringLiteral("w1"))->totalSnow();
+    assert(snowAfter >= snowBefore);
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -113,6 +173,8 @@ int main(int argc, char *argv[]) {
     testWindowSyncAndOcclusion();
     testParameterClampingAndIdleMotion();
     testSnowmanBuildDragAndClear();
+    testWobblyWindowsLagAndSettle();
+    testUpwardMovingWindowCatchesSnow();
 
     std::printf("All SnowEngine tests passed!\n");
     return 0;

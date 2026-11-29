@@ -143,6 +143,21 @@ void SnowEngine::setMotionBlur(double blur) {
     emit stateChanged();
 }
 
+void SnowEngine::setWobblyWindowsEnabled(bool enabled) {
+    if (m_wobblyWindowsEnabled == enabled) return;
+    m_wobblyWindowsEnabled = enabled;
+    if (!m_wobblyWindowsEnabled) {
+        for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
+            it.value().visualOffsetX = 0.0;
+            it.value().visualOffsetY = 0.0;
+            it.value().visualVelX = 0.0;
+            it.value().visualVelY = 0.0;
+            it.value().wobbleTimer = 0.0;
+        }
+    }
+    emit stateChanged();
+}
+
 void SnowEngine::clearAllSnow(bool dropAsParticles) {
     for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
         TrackedWindow &win = it.value();
@@ -243,6 +258,8 @@ void SnowEngine::syncWindowsFromJson(const QString &json) {
         const bool vis = obj.value(QStringLiteral("visible")).toBool();
         const bool min = obj.value(QStringLiteral("minimized")).toBool();
         const bool fs = obj.value(QStringLiteral("fullScreen")).toBool();
+        const bool moving = obj.value(QStringLiteral("moving")).toBool();
+        const bool resizing = obj.value(QStringLiteral("resizing")).toBool();
 
         if (obj.value(QStringLiteral("dock")).toBool()) {
             seenDocks.insert(id);
@@ -257,7 +274,7 @@ void SnowEngine::syncWindowsFromJson(const QString &json) {
         seenWindows.insert(id);
         TrackedWindow &win = m_windows[id];
         win.id = id;
-        applyWindowData(win, nx, ny, nw, nh, obj.value(QStringLiteral("z")).toInt(), vis, min, fs);
+        applyWindowData(win, nx, ny, nw, nh, obj.value(QStringLiteral("z")).toInt(), vis, min, fs, moving, resizing);
     }
 
     for (auto it = m_docks.begin(); it != m_docks.end();) {
@@ -295,6 +312,8 @@ void SnowEngine::updateWindowFromJson(const QString &json) {
     const bool vis = obj.value(QStringLiteral("visible")).toBool();
     const bool min = obj.value(QStringLiteral("minimized")).toBool();
     const bool fs = obj.value(QStringLiteral("fullScreen")).toBool();
+    const bool moving = obj.value(QStringLiteral("moving")).toBool();
+    const bool resizing = obj.value(QStringLiteral("resizing")).toBool();
 
     if (obj.value(QStringLiteral("dock")).toBool()) {
         if (vis && !min && !fs && nw > 10.0 && nh > 10.0) {
@@ -307,7 +326,7 @@ void SnowEngine::updateWindowFromJson(const QString &json) {
 
     TrackedWindow &win = m_windows[id];
     win.id = id;
-    applyWindowData(win, nx, ny, nw, nh, obj.value(QStringLiteral("z")).toInt(), vis, min, fs);
+    applyWindowData(win, nx, ny, nw, nh, obj.value(QStringLiteral("z")).toInt(), vis, min, fs, moving, resizing);
 }
 
 void SnowEngine::removeWindowById(const QString &id) {
@@ -322,13 +341,21 @@ void SnowEngine::removeWindowById(const QString &id) {
 }
 
 void SnowEngine::applyWindowData(TrackedWindow &win, double nx, double ny, double nw, double nh,
-                                 int z, bool visible, bool minimized, bool fullScreen) {
+                                 int z, bool visible, bool minimized, bool fullScreen,
+                                 bool moving, bool resizing) {
     const qint64 nowMs = m_clock.elapsed();
     const bool wasVisible = win.visible;
+    const bool hadPos = win.hasPrevPos;
+    const double oldX = win.x;
+    const double oldY = win.y;
+    const double oldW = win.w;
 
+    win.prevFrameY = hadPos ? oldY : ny;
     win.z = z;
     win.minimized = minimized;
     win.fullScreen = fullScreen;
+    win.moving = moving;
+    win.resizing = resizing;
     win.visible = visible && !minimized && !fullScreen && nw >= 60.0 && nh >= 40.0;
 
     if (wasVisible && !win.visible && win.maxSnow() > 0.35) {
@@ -341,14 +368,40 @@ void SnowEngine::applyWindowData(TrackedWindow &win, double nx, double ny, doubl
 
     if (win.visible) {
         detectShake(win, nx, ny, nowMs);
+
+        if (m_wobblyWindowsEnabled && hadPos) {
+            const double dx = nx - oldX;
+            const double dy = ny - oldY;
+            const double dw = nw - oldW;
+            const bool movedOrResized = moving || resizing || std::abs(dx) >= 2.0 || std::abs(dy) >= 2.0 || std::abs(dw) >= 2.0;
+            if (movedOrResized) {
+                win.wobbleTimer = 0.55;
+                // Follow KWin Wobbly Windows elastic lag so snow doesn't float ahead of the jelly edge
+                win.visualOffsetX = std::clamp(win.visualOffsetX - dx * 0.42, -48.0, 48.0);
+                win.visualOffsetY = std::clamp(win.visualOffsetY - dy * 0.42, -48.0, 48.0);
+
+                // Sudden snap/maximize/resize wobbles loosen rigid snow into falling flakes
+                if ((resizing && std::abs(dw) >= 8.0) || std::hypot(dx, dy) >= 28.0) {
+                    if (win.maxSnow() > 0.35) {
+                        fractureAndShed(win, 2, 0.55, win.smoothVx, win.smoothVy);
+                    }
+                }
+            }
+        }
     } else {
         win.hasPrevPos = false;
+        win.prevFrameY = ny;
         win.dirX = 0;
         win.dirY = 0;
         win.shakeEnergy = 0.0;
         win.sloshVel = 0.0;
         win.liftY = 0.0;
         win.liftVy = 0.0;
+        win.visualOffsetX = 0.0;
+        win.visualOffsetY = 0.0;
+        win.visualVelX = 0.0;
+        win.visualVelY = 0.0;
+        win.wobbleTimer = 0.0;
     }
 
     win.x = nx;
@@ -394,9 +447,9 @@ void SnowEngine::detectShake(TrackedWindow &win, double nx, double ny, qint64 no
         if (std::abs(dvx) > 95.0) {
             win.sloshVel = std::clamp(win.sloshVel - dvx * 0.48, -460.0, 460.0);
         }
-        // Vertical snap downward causes snow to lift slightly off the window frame
-        if (dvy > 180.0 && win.maxSnow() > 1.0) {
-            win.liftVy = std::clamp(win.liftVy - dvy * 0.22, -220.0, 80.0);
+        // Vertical snap downward during a shake causes subtle snow lift off the titlebar
+        if (dvy > 260.0 && win.shakeEnergy > kShakeThreshold * 0.75 && win.maxSnow() > 1.0) {
+            win.liftVy = std::clamp(win.liftVy - dvy * 0.12, -95.0, 60.0);
         } else if (dvy < -260.0 && win.maxSnow() > 1.0) {
             // Sudden upward snap compresses/shatters snow into powder & chunks
             win.shakeEnergy += 0.35;
@@ -854,7 +907,39 @@ void SnowEngine::relaxSnowdrift(TrackedWindow &win, double dt) {
             win.liftY = 0.0;
             win.liftVy = 0.0;
         }
-        win.liftY = std::max(win.liftY, -18.0);
+        win.liftY = std::max(win.liftY, -4.5);
+    }
+
+    // Damped spring returning wobbly visual offset back to logical frameGeometry
+    if (win.wobbleTimer > 0.0) {
+        win.wobbleTimer = std::max(0.0, win.wobbleTimer - dt);
+    }
+    if (std::abs(win.visualOffsetX) > 0.02 || std::abs(win.visualOffsetY) > 0.02 ||
+        std::abs(win.visualVelX) > 0.05 || std::abs(win.visualVelY) > 0.05) {
+        const double springK = 150.0;
+        const double springC = 19.0;
+        const double ax = -springK * win.visualOffsetX - springC * win.visualVelX;
+        const double ay = -springK * win.visualOffsetY - springC * win.visualVelY;
+        win.visualVelX += ax * dt;
+        win.visualVelY += ay * dt;
+        win.visualOffsetX = std::clamp(win.visualOffsetX + win.visualVelX * dt, -48.0, 48.0);
+        win.visualOffsetY = std::clamp(win.visualOffsetY + win.visualVelY * dt, -48.0, 48.0);
+        if (std::abs(win.visualOffsetX) < 0.05 && std::abs(win.visualVelX) < 0.5) {
+            win.visualOffsetX = 0.0;
+            win.visualVelX = 0.0;
+        }
+        if (std::abs(win.visualOffsetY) < 0.05 && std::abs(win.visualVelY) < 0.5) {
+            win.visualOffsetY = 0.0;
+            win.visualVelY = 0.0;
+        }
+    }
+
+    // Fast dragging with Wobbly Windows loosens rigid snow instead of leaving it detached
+    if (m_wobblyWindowsEnabled && (win.moving || win.resizing) && win.maxSnow() > 0.35) {
+        const double moveSpeed = std::hypot(win.smoothVx, win.smoothVy);
+        if (moveSpeed > 220.0 && randRange(0.0, 1.0) < std::clamp(moveSpeed / 520.0 * 10.0 * dt, 0.05, 0.65)) {
+            fractureAndShed(win, 1, 0.40, win.smoothVx, win.smoothVy);
+        }
     }
 
     // Decay shake energy and shear offset
@@ -976,18 +1061,23 @@ void SnowEngine::step(double dt) {
         if (m_accumulateOnWindows && f.y >= m_bounds.top()) {
             for (TrackedWindow *win : frontToBack) {
                 if (win->ignoreDropTimer > 0.0) continue;
-                if (f.x < win->x + 3.0 || f.x > win->x + win->w - 3.0) continue;
+                if (m_wobblyWindowsEnabled && (win->resizing || win->wobbleTimer > 0.28)) continue;
+                const double winVisualX = win->x + win->visualOffsetX;
+                if (f.x < winVisualX + 3.0 || f.x > winVisualX + win->w - 3.0) continue;
 
                 const int bucket = std::clamp(
-                    static_cast<int>((f.x - win->x) / TrackedWindow::kBucketWidth),
+                    static_cast<int>((f.x - winVisualX) / TrackedWindow::kBucketWidth),
                     0,
                     static_cast<int>(win->snowHeights.size()) - 1
                 );
-                const double surfaceY = win->y - win->snowHeights[bucket] * 0.85;
-                if (f.prevY <= surfaceY + 2.0 && f.y >= surfaceY) {
+                const double surfaceY = win->y + win->liftY + win->visualOffsetY - win->snowHeights[bucket] * 0.85;
+                const double prevSurfaceY = win->prevFrameY + win->liftY + win->visualOffsetY - win->snowHeights[bucket] * 0.85;
+                const bool crossedTop = (f.prevY <= prevSurfaceY + 3.5 && f.y >= surfaceY);
+                const bool sweptByRisingWindow = (win->y < win->prevFrameY && f.y >= surfaceY && f.y <= win->prevFrameY + 12.0);
+                if (crossedTop || sweptByRisingWindow) {
                     if (!isOccludedAt(f.x, win->y - 1.0, win->z)) {
                         const double deposit = 1.6 + f.radius * 0.95;
-                        depositSnowOnWindow(*win, f.x, deposit);
+                        depositSnowOnWindow(*win, f.x - win->visualOffsetX, deposit);
                         landed = true;
                         break;
                     }
@@ -1050,18 +1140,23 @@ void SnowEngine::step(double dt) {
             for (TrackedWindow *win : frontToBack) {
                 if (p.ignoreTimer > 0.0 && win->id == p.ignoreWindowId) continue;
                 if (win->ignoreDropTimer > 0.0) continue;
-                if (p.x < win->x + 3.0 || p.x > win->x + win->w - 3.0) continue;
+                if (m_wobblyWindowsEnabled && (win->resizing || win->wobbleTimer > 0.28)) continue;
+                const double winVisualX = win->x + win->visualOffsetX;
+                if (p.x < winVisualX + 3.0 || p.x > winVisualX + win->w - 3.0) continue;
 
                 const int bucket = std::clamp(
-                    static_cast<int>((p.x - win->x) / TrackedWindow::kBucketWidth),
+                    static_cast<int>((p.x - winVisualX) / TrackedWindow::kBucketWidth),
                     0,
                     static_cast<int>(win->snowHeights.size()) - 1
                 );
-                const double surfaceY = win->y - win->snowHeights[bucket] * 0.85;
-                if (p.prevY <= surfaceY + 4.5 && p.y >= surfaceY) {
+                const double surfaceY = win->y + win->liftY + win->visualOffsetY - win->snowHeights[bucket] * 0.85;
+                const double prevSurfaceY = win->prevFrameY + win->liftY + win->visualOffsetY - win->snowHeights[bucket] * 0.85;
+                const bool crossedTop = (p.prevY <= prevSurfaceY + 4.5 && p.y >= surfaceY);
+                const bool sweptByRisingWindow = (win->y < win->prevFrameY && p.y >= surfaceY && p.y <= win->prevFrameY + 12.0);
+                if (crossedTop || sweptByRisingWindow) {
                     if (!isOccludedAt(p.x, win->y - 1.0, win->z)) {
                         const double depositAmt = (p.kind == ParticleKind::Clump) ? (p.radius * 1.15) : (p.radius * 0.75);
-                        depositSnowOnWindow(*win, p.x, depositAmt);
+                        depositSnowOnWindow(*win, p.x - win->visualOffsetX, depositAmt);
 
                         // Big clump splashes into tiny powder puffs on impact
                         if (p.kind == ParticleKind::Clump && p.vy > 110.0) {
@@ -1086,6 +1181,7 @@ void SnowEngine::step(double dt) {
     for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
         if (it.value().visible) {
             relaxSnowdrift(it.value(), dt);
+            it.value().prevFrameY = it.value().y;
         }
     }
     if (m_bottomDriftEnabled) {
@@ -1134,7 +1230,8 @@ bool SnowEngine::hasActiveMotion() const {
         const TrackedWindow &win = it.value();
         if (win.visible && (win.shakeEnergy > 0.002 || std::abs(win.sloshVel) > 0.5 ||
                             std::abs(win.shearOffset) > 0.1 || std::abs(win.liftY) > 0.1 ||
-                            std::abs(win.liftVy) > 0.5)) {
+                            std::abs(win.liftVy) > 0.5 || win.wobbleTimer > 0.0 ||
+                            std::abs(win.visualOffsetX) > 0.05 || std::abs(win.visualOffsetY) > 0.05)) {
             return true;
         }
     }
@@ -1480,10 +1577,10 @@ void SnowEngine::updateSnowmen(double dt) {
             } else {
                 const double clampedRel = std::clamp(sm.relX, sm.rBase + 4.0, std::max(sm.rBase + 4.0, host->w - sm.rBase - 4.0));
                 sm.relX = clampedRel;
-                sm.x = host->x + clampedRel;
+                sm.x = host->x + host->visualOffsetX + clampedRel;
 
                 if (sm.grounded) {
-                    sm.y = host->y;
+                    sm.y = host->y + host->visualOffsetY;
                 }
 
                 // Wobble & damage when shaking host window

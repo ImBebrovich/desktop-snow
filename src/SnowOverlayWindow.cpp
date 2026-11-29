@@ -628,8 +628,8 @@ void SnowOverlayWindow::paintEvent(QPaintEvent *) {
         if (win->maxSnow() < 0.35) continue;
 
         const QRect driftBounds(
-            static_cast<int>(std::floor(win->x - 16)),
-            static_cast<int>(std::floor(win->y + win->liftY - TrackedWindow::kMaxSnowHeight - 8)),
+            static_cast<int>(std::floor(win->x + win->visualOffsetX - 16)),
+            static_cast<int>(std::floor(win->y + win->liftY + win->visualOffsetY - TrackedWindow::kMaxSnowHeight - 8)),
             static_cast<int>(std::ceil(win->w + 32)),
             static_cast<int>(std::ceil(TrackedWindow::kMaxSnowHeight + 24))
         );
@@ -639,7 +639,8 @@ void SnowOverlayWindow::paintEvent(QPaintEvent *) {
         const QRegion clipRegion = m_engine->visibleClipForWindow(win, screenGeo).translated(-origin);
         p.setClipRegion(clipRegion);
         p.translate(-origin);
-        drawSnowdrift(p, win->snowHeights, win->x, win->y + win->liftY, win->w, win->shearOffset);
+        drawSnowdrift(p, win->snowHeights, win->x + win->visualOffsetX,
+                      win->y + win->liftY + win->visualOffsetY, win->w, win->shearOffset);
         p.restore();
     }
 

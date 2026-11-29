@@ -48,6 +48,9 @@ public:
     void setMotionBlur(double blur);
     double motionBlur() const { return m_motionBlur; }
 
+    void setWobblyWindowsEnabled(bool enabled);
+    bool wobblyWindowsEnabled() const { return m_wobblyWindowsEnabled; }
+
     void clearAllSnow(bool dropAsParticles = true);
 
     // Interactive snowman building & simulation
@@ -84,7 +87,8 @@ Q_SIGNALS:
 
 private:
     void applyWindowData(TrackedWindow &win, double nx, double ny, double nw, double nh,
-                         int z, bool visible, bool minimized, bool fullScreen);
+                         int z, bool visible, bool minimized, bool fullScreen,
+                         bool moving = false, bool resizing = false);
     void detectShake(TrackedWindow &win, double nx, double ny, qint64 nowMs);
     void fractureAndShed(TrackedWindow &win, int numChunks, double intensity, double impulseVx, double impulseVy);
     void emitPowderBurst(const TrackedWindow &win, double worldX, double worldY, int count, double baseVx, double baseVy);
@@ -131,6 +135,7 @@ private:
     double m_fallAngleDeg = 0.0;
     double m_speedMultiplier = 1.0;
     double m_motionBlur = 0.25;
+    bool m_wobblyWindowsEnabled = false;
 
     std::mt19937 m_rng;
 };

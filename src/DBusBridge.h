@@ -17,6 +17,7 @@ public:
     bool registerService();
     void ensureKWinScriptLoaded();
     void unloadKWinScript();
+    void refreshWobblyWindowsState();
 
 public Q_SLOTS:
     Q_SCRIPTABLE void syncWindows(const QString &json);

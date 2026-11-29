@@ -95,7 +95,11 @@ function hookWindow(w) {
     w.__desktopSnowHooked = true;
 
     safeConnect(w, "frameGeometryChanged", () => sendWindowUpdate(w));
+    safeConnect(w, "interactiveMoveResizeStepped", () => sendWindowUpdate(w));
+    safeConnect(w, "interactiveMoveResizeFinished", () => sendWindowUpdate(w));
     safeConnect(w, "moveResizedChanged", () => sendWindowUpdate(w));
+    safeConnect(w, "quickTileModeChanged", () => sendWindowUpdate(w));
+    safeConnect(w, "maximizedChanged", () => sendWindowUpdate(w));
     safeConnect(w, "minimizedChanged", () => sendWindowUpdate(w));
     safeConnect(w, "hiddenChanged", () => sendWindowUpdate(w));
     safeConnect(w, "fullScreenChanged", () => sendWindowUpdate(w));
