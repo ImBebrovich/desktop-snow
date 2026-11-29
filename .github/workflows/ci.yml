@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git gcc pkgconf wayland qt6-base qt6-wayland layer-shell-qt
+
+      - uses: actions/checkout@v4
+
+      - name: Build binary
+        run: ./build.sh
+
+      - name: Run unit tests
+        run: ./build.sh test
+
+      - name: Verify CLI flags
+        run: |
+          ./build/desktop-snow --help
+          ./build/desktop-snow --version

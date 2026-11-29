@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDBusInterface>
+#include <QDBusReply>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -25,6 +26,9 @@
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -105,37 +109,91 @@ void setAutostartEnabled(bool enabled) {
     }
 }
 
+constexpr auto kAppVersion = "0.2.0";
+
+void printHelp() {
+    std::printf(
+        "Desktop Snow %s — Falling snow overlay for KDE Plasma 6 (Wayland)\n\n"
+        "Usage: desktop-snow [OPTION]\n\n"
+        "Options:\n"
+        "  --passthrough     Start with snow falling through windows\n"
+        "  --toggle          Toggle snowfall on a running instance via D-Bus\n"
+        "  --clear           Shake/clear all accumulated snow on a running instance\n"
+        "  --build-snowman   Start interactive snowman builder on a running instance\n"
+        "  --status          Print JSON status of a running instance and exit\n"
+        "  --restart         Stop any running instance and start a new one\n"
+        "  --quit            Stop a running instance and exit\n"
+        "  -h, --help        Show this help message and exit\n"
+        "  -v, --version     Show version and exit\n",
+        kAppVersion
+    );
+}
+
+QDBusInterface connectRunningService() {
+    return QDBusInterface(
+        QStringLiteral("org.bebrovich.DesktopSnow"),
+        QStringLiteral("/Snow"),
+        QStringLiteral("org.bebrovich.DesktopSnow")
+    );
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+            printHelp();
+            return 0;
+        }
+        if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-v") == 0) {
+            std::printf("desktop-snow %s\n", kAppVersion);
+            return 0;
+        }
+    }
+
     if (qEnvironmentVariableIsSet("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
         qputenv("QT_QPA_PLATFORM", "wayland");
     }
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("desktop-snow"));
+    app.setApplicationVersion(QString::fromLatin1(kAppVersion));
     app.setDesktopFileName(QStringLiteral("desktop-snow"));
     app.setQuitOnLastWindowClosed(false);
 
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--restart"))) {
-        QDBusInterface existing(
-            QStringLiteral("org.bebrovich.DesktopSnow"),
-            QStringLiteral("/Snow"),
-            QStringLiteral("org.bebrovich.DesktopSnow")
-        );
+        QDBusInterface existing = connectRunningService();
         if (existing.isValid()) {
             existing.call(QStringLiteral("quitApp"));
             QThread::msleep(350);
         }
     } else if (args.contains(QStringLiteral("--quit"))) {
-        QDBusInterface existing(
-            QStringLiteral("org.bebrovich.DesktopSnow"),
-            QStringLiteral("/Snow"),
-            QStringLiteral("org.bebrovich.DesktopSnow")
-        );
+        QDBusInterface existing = connectRunningService();
         if (existing.isValid()) {
             existing.call(QStringLiteral("quitApp"));
         }
+        return 0;
+    } else if (args.contains(QStringLiteral("--toggle"))) {
+        QDBusInterface existing = connectRunningService();
+        if (!existing.isValid()) return 1;
+        existing.call(QStringLiteral("toggleSnow"));
+        return 0;
+    } else if (args.contains(QStringLiteral("--clear"))) {
+        QDBusInterface existing = connectRunningService();
+        if (!existing.isValid()) return 1;
+        existing.call(QStringLiteral("clearSnow"));
+        return 0;
+    } else if (args.contains(QStringLiteral("--build-snowman"))) {
+        QDBusInterface existing = connectRunningService();
+        if (!existing.isValid()) return 1;
+        existing.call(QStringLiteral("startSnowmanBuilder"));
+        return 0;
+    } else if (args.contains(QStringLiteral("--status"))) {
+        QDBusInterface existing = connectRunningService();
+        if (!existing.isValid()) return 1;
+        QDBusReply<QString> reply = existing.call(QStringLiteral("statusJson"));
+        if (!reply.isValid()) return 1;
+        std::printf("%s\n", reply.value().toUtf8().constData());
         return 0;
     }
 
@@ -175,6 +233,7 @@ int main(int argc, char *argv[]) {
 
     std::vector<std::unique_ptr<SnowOverlayWindow>> overlays;
     std::vector<QPointer<SnowmanBuilderOverlay>> builderOverlays;
+    std::vector<QMetaObject::Connection> screenConnections;
 
     auto closeBuilderOverlays = [&]() {
         for (const auto &b : builderOverlays) {
@@ -201,6 +260,10 @@ int main(int argc, char *argv[]) {
     };
 
     auto syncScreens = [&]() {
+        for (const QMetaObject::Connection &conn : screenConnections) {
+            QObject::disconnect(conn);
+        }
+        screenConnections.clear();
         overlays.clear();
         closeBuilderOverlays();
         QRectF totalBounds;
@@ -214,15 +277,17 @@ int main(int argc, char *argv[]) {
             w->show();
             overlays.push_back(std::move(w));
 
-            QObject::connect(screen, &QScreen::geometryChanged, &app, [&engine, &app]() {
-                QRectF b;
-                std::vector<QRectF> rects;
-                for (QScreen *s : app.screens()) {
-                    b = b.united(QRectF(s->geometry()));
-                    rects.push_back(QRectF(s->geometry()));
-                }
-                engine.setVirtualBounds(b, rects);
-            });
+            screenConnections.push_back(
+                QObject::connect(screen, &QScreen::geometryChanged, &app, [&engine, &app]() {
+                    QRectF b;
+                    std::vector<QRectF> rects;
+                    for (QScreen *s : app.screens()) {
+                        b = b.united(QRectF(s->geometry()));
+                        rects.push_back(QRectF(s->geometry()));
+                    }
+                    engine.setVirtualBounds(b, rects);
+                })
+            );
         }
         engine.setVirtualBounds(totalBounds, screenRects);
         syncBuilderOverlays();
@@ -352,7 +417,15 @@ int main(int argc, char *argv[]) {
     });
     trayIcon.show();
 
-    // 60 FPS simulation & render loop
+    // 60 FPS simulation & render loop (skips repaints when paused & settled)
+    bool needsIdleRepaint = true;
+    QObject::connect(&engine, &SnowEngine::stateChanged, &app, [&needsIdleRepaint]() {
+        needsIdleRepaint = true;
+    });
+    QObject::connect(&bridge, &DBusBridge::windowsActivity, &app, [&needsIdleRepaint]() {
+        needsIdleRepaint = true;
+    });
+
     QElapsedTimer frameClock;
     frameClock.start();
     qint64 prevMs = frameClock.elapsed();
@@ -364,6 +437,11 @@ int main(int argc, char *argv[]) {
         const qint64 nowMs = frameClock.elapsed();
         const double dt = (nowMs - prevMs) / 1000.0;
         prevMs = nowMs;
+
+        if (!engine.hasActiveMotion() && !needsIdleRepaint) {
+            return;
+        }
+        needsIdleRepaint = false;
 
         engine.step(dt);
         for (auto &w : overlays) {

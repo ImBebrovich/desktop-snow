@@ -158,6 +158,7 @@ void SnowEngine::clearAllSnow(bool dropAsParticles) {
         win.liftVy = 0.0;
     }
     std::fill(m_bottomDrift.begin(), m_bottomDrift.end(), 0.0);
+    emit stateChanged();
 }
 
 void SnowEngine::spawnFlake(bool randomY) {
@@ -1118,6 +1119,26 @@ double SnowEngine::floorYAt(double worldX) const {
         }
     }
     return bestY;
+}
+
+bool SnowEngine::hasActiveMotion() const {
+    if (m_enabled || !m_flakes.empty() || !m_particles.empty() || m_roll.active || !m_dragSnowmanId.isEmpty()) {
+        return true;
+    }
+    for (const Snowman &sm : m_snowmen) {
+        if (!sm.grounded || std::abs(sm.tiltAngle) > 0.002 || std::abs(sm.tiltVel) > 0.005) {
+            return true;
+        }
+    }
+    for (auto it = m_windows.constBegin(); it != m_windows.constEnd(); ++it) {
+        const TrackedWindow &win = it.value();
+        if (win.visible && (win.shakeEnergy > 0.002 || std::abs(win.sloshVel) > 0.5 ||
+                            std::abs(win.shearOffset) > 0.1 || std::abs(win.liftY) > 0.1 ||
+                            std::abs(win.liftVy) > 0.5)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void SnowEngine::findLandingSurface(double worldX, double startY, QString &outHostId, double &outY) const {

@@ -37,6 +37,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void quitRequested();
+    void windowsActivity();
 
 private:
     SnowEngine *m_engine = nullptr;

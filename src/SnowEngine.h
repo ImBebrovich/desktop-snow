@@ -76,6 +76,7 @@ public:
     const std::vector<double> &bottomDrift() const { return m_bottomDrift; }
     QRectF virtualBounds() const { return m_bounds; }
     double simTime() const { return m_simTime; }
+    bool hasActiveMotion() const;
 
 Q_SIGNALS:
     void stateChanged();

@@ -113,18 +113,21 @@ void DBusBridge::unloadKWinScript() {
 void DBusBridge::syncWindows(const QString &json) {
     if (m_engine) {
         m_engine->syncWindowsFromJson(json);
+        emit windowsActivity();
     }
 }
 
 void DBusBridge::windowUpdated(const QString &json) {
     if (m_engine) {
         m_engine->updateWindowFromJson(json);
+        emit windowsActivity();
     }
 }
 
 void DBusBridge::windowRemoved(const QString &id) {
     if (m_engine) {
         m_engine->removeWindowById(id);
+        emit windowsActivity();
     }
 }
 
