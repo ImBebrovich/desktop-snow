@@ -13,7 +13,7 @@
 
 <br>
 
-![Desktop Snow на KDE Plasma 6 Wayland](docs/screenshot.png)
+![Desktop Snow на KDE Plasma 6 Wayland](docs/preview.png)
 
 </div>
 
