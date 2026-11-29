@@ -1,0 +1,54 @@
+# Maintainer: ImBebrovich <https://github.com/ImBebrovich>
+
+pkgname=desktop-snow-git
+pkgver=0.2.0.r0.g0000000
+pkgrel=1
+pkgdesc="Interactive falling snow overlay for KDE Plasma 6 Wayland with window accumulation, shake-off physics, and snowmen"
+arch=('x86_64' 'aarch64')
+url="https://github.com/ImBebrovich/desktop-snow"
+license=('MIT')
+depends=('qt6-base' 'qt6-wayland' 'layer-shell-qt' 'wayland')
+makedepends=('git' 'gcc' 'pkgconf')
+provides=('desktop-snow')
+conflicts=('desktop-snow')
+source=("desktop-snow::git+https://github.com/ImBebrovich/desktop-snow.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/desktop-snow"
+    if git describe --long --tags --abbrev=7 >/dev/null 2>&1; then
+        git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+    else
+        printf "0.2.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+    fi
+}
+
+build() {
+    cd "$srcdir/desktop-snow"
+    ./build.sh
+}
+
+check() {
+    cd "$srcdir/desktop-snow"
+    ./build.sh test
+}
+
+package() {
+    cd "$srcdir/desktop-snow"
+    install -Dm755 "build/desktop-snow" "$pkgdir/usr/bin/desktop-snow"
+    install -Dm644 "kwin-tracker.js" "$pkgdir/usr/share/desktop-snow/kwin-tracker.js"
+    install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    install -dm755 "$pkgdir/usr/share/applications"
+    cat > "$pkgdir/usr/share/applications/desktop-snow.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Desktop Snow
+Name[ru]=Снег на рабочем столе
+Comment=Snowflakes falling and accumulating on top of windows
+Exec=/usr/bin/desktop-snow
+Icon=weather-snow
+Terminal=false
+Categories=Utility;Amusement;
+EOF
+}

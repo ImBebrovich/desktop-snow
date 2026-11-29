@@ -2,49 +2,47 @@
 
 # Desktop Snow
 
-**Уютный интерактивный снегопад для рабочего стола KDE Plasma 6 (Wayland)**
+**Cozy interactive falling snow overlay for KDE Plasma 6 (Wayland)**
+
+**English** | [Русский](README.ru.md)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/ImBebrovich/desktop-snow/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/ImBebrovich/desktop-snow/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ImBebrovich/desktop-snow?style=flat-square)](https://github.com/ImBebrovich/desktop-snow/releases)
 [![Qt6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt&logoColor=white)](https://www.qt.io/)
 [![KDE Plasma 6](https://img.shields.io/badge/KDE%20Plasma-6%20Wayland-1D99F3?style=flat-square&logo=kde&logoColor=white)](https://kde.org/plasma-desktop/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-Снежинки падают поверх рабочего стола, собираются в сугробы на окнах, осыпаются при встряхивании и позволяют лепить перетаскиваемых снеговиков прямо поверх программ.
+Snowflakes drift across your desktop, accumulate into smooth drifts on top of windows, tumble off when you shake a window, and let you roll & drag snowmen across applications.
 
 <br>
 
-![Desktop Snow на KDE Plasma 6 Wayland](docs/preview.png)
+![Desktop Snow on KDE Plasma 6 Wayland](docs/preview.png)
 
 </div>
 
 ---
 
-## Что умеет
-- **Падающие снежинки поверх рабочего стола** — не мешают кликам, нажатиям клавиш и работе в любых программах.
-- **Снег накапливается на окнах** — сверху заголовков образуются плавные сугробы, которые корректно перекрываются окнами переднего плана.
-- **Потрясите окно — и снег осыплется** — при встряхивании сугроб по инерции сдвигается, рассыпается на комки и снежную пыль и может падать на окна ниже.
-- **Можно слепить снеговика** — выберите в меню «Слепить снеговика», скатайте мышкой 3 снежных кома прямо на окне или на рабочем столе (можно подбирать снег с сугробов!). Готового снеговика можно перетаскивать мышкой с окна на окно, он катается вместе с окном, а если сильно потрясти окно — рассыплется.
-- **Режим «Проходить сквозь окна»** — если не хочется, чтобы снег задерживался на окнах, режим переключается одним кликом в меню трея.
-- **Минимальная нагрузка в простое** — при постановке на паузу и затухании анимации оверлей автоматически перестаёт перерисовываться 60 раз в секунду.
+## Features
 
-## Управление (иконка снежинки в трее)
-- **Левый клик по иконке** — пауза / возобновить снегопад.
-- **Правый клик по иконке**:
-  - **Снегопад включён** — включить или поставить на паузу
-  - **Стряхнуть весь снег** — очистить все окна сразу
-  - **Слепить снеговика** — режим лепки (зажмите ЛКМ и покатайте 3 кома; `ПКМ` / `Esc` — отмена)
-  - **Убрать снеговиков** — рассыпать всех снеговиков в снег
-  - **Интенсивность** — *Лёгкий*, *Средний* или *Метель*
-  - **Поведение на окнах** — *Накапливаться сверху окон* или *Проходить сквозь окна*
-  - **Сугроб внизу экрана** — дополнительный снег по нижнему краю экрана
-  - **Настройки снега...** — количество снега (`0..50000` снежинок через ползунок или ввод числа), угол падения (`-60°..+60°`), скорость (`25%..300%`) и размытие в движении (`0%..100%`)
-  - **Автозапуск при входе** — запускать автоматически при входе в систему
+- **Click-through Wayland overlay** — Snow falls over your workspace without blocking mouse clicks, keyboard input, or normal work.
+- **Window snow accumulation & Z-order occlusion** — Smooth snowdrifts build along window titlebars and are properly clipped behind foreground windows.
+- **Shake-to-shed physics** — Shake any window to slosh the snowdrift by inertia and fracture it into tumbling snow clumps and powder dust that land on lower windows.
+- **Wobbly Windows aware** — Automatically detects KWin's *Wobbly Windows* effect and applies damped spring lag compensation so snow stays aligned during elastic drags.
+- **Interactive snowmen** — Choose **Слепить снеговика / Build Snowman** from the tray menu, roll 3 snowballs on any window or the desktop (scooping snow from existing drifts!), and drag finished snowmen between windows.
+- **Pass-through mode** — Switch between *Accumulate on top of windows* and *Pass through windows* in one click from the system tray.
+- **Zero idle overhead** — Automatically skips 60 FPS repaints when paused and motion settles.
 
-## Что нужно для сборки
+## Tray Controls
+
+- **Left-click tray icon** — Pause / resume snowfall.
+- **Right-click tray icon** — Toggle snowfall, shake/clear all snow, build or clear snowmen, switch intensity (*Light / Medium / Blizzard*), toggle window pass-through or bottom-of-screen snowdrift, open live snow settings (`0..50,000` flakes, `-60°..+60°` wind angle, `25%..300%` speed, `0%..100%` motion blur), and toggle autostart.
+
+## Build Dependencies
+
 - `qt6-base`, `qt6-wayland`, `layer-shell-qt`, `wayland`, `gcc`, `pkg-config`
 
 <details>
-<summary>Установка зависимостей в Arch / CachyOS / Fedora / Ubuntu</summary>
+<summary>Install dependencies on Arch / CachyOS / Fedora</summary>
 
 - **Arch / CachyOS:**
   ```bash
@@ -56,38 +54,49 @@
   ```
 </details>
 
-## Установка, тесты и удаление
+## Installation, Testing & Removal
+
+### Build from source
 
 ```bash
 git clone https://github.com/ImBebrovich/desktop-snow.git
 cd desktop-snow
 ./build.sh
-./build.sh test   # опционально: прогнать unit-тесты движка
+./build.sh test   # optional: run SnowEngine unit tests
 ./install.sh
 ```
 
-Удалить приложение, ярлык и автозапуск можно одной командой:
+To uninstall the binary, KWin script, desktop entry, and autostart file:
 
 ```bash
 ./uninstall.sh
 ```
 
-## Параметры командной строки и горячие клавиши KDE
+### Arch Linux / CachyOS (`PKGBUILD`)
 
-После установки приложение доступно в меню как **Снег на рабочем столе** и в терминале как `desktop-snow`:
+An Arch packaging recipe is included in [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD):
 
-| Флаг | Действие |
+```bash
+cd packaging/aur
+makepkg -si
+```
+
+## CLI Options & KDE Global Shortcuts
+
+Bind any of these commands to KDE Global Shortcuts for instant keyboard control:
+
+| Flag | Action |
 | --- | --- |
-| `--passthrough` | Запустить в режиме «проходить сквозь окна» |
-| `--toggle` | Поставить на паузу / возобновить работающий экземпляр (удобно для хоткея в KDE) |
-| `--clear` | Стряхнуть весь снег с окон |
-| `--build-snowman` | Запустить режим лепки снеговика |
-| `--status` | Вывести JSON-состояние работающего экземпляра |
-| `--restart` | Перезапустить приложение |
-| `--quit` | Корректно завершить приложение |
-| `-h`, `--help` | Показать справку |
-| `-v`, `--version` | Показать версию |
+| `--passthrough` | Start in pass-through mode (ignore window tops) |
+| `--toggle` | Pause / resume the running instance via D-Bus |
+| `--clear` | Shake/clear all accumulated snow |
+| `--build-snowman` | Launch the interactive snowman builder |
+| `--status` | Print JSON status of the running instance |
+| `--restart` | Restart the running instance |
+| `--quit` | Quit the running instance |
+| `-h`, `--help` | Show help message |
+| `-v`, `--version` | Show version |
 
-## Лицензия
+## License
 
 [MIT](LICENSE)
